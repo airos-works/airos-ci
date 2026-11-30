@@ -70,6 +70,7 @@ haiku_triplet() {
 	case $1 in
 		x86_64) echo x86_64-unknown-haiku ;;
 		arm64) echo aarch64-unknown-haiku ;;
+		riscv64) echo riscv64-unknown-haiku ;;
 		*) die "unknown architecture $1" ;;
 	esac
 }

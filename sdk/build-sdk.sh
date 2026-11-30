@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # build-sdk.sh ARCH [REF]
 #
-# Build airos-works/haiku at REF (default: origin/master) for ARCH (x86_64 or
-# arm64) and assemble the air/OS cross SDK that app and dependency builds use:
+# Build airos-works/haiku at REF (default: origin/master) for ARCH (x86_64,
+# arm64 or riscv64) and assemble the air/OS cross SDK that app and dependency
+# builds use (riscv64: only the image build so far):
 #
 #   $AIROS_SDK/ARCH/env.sh     CROSS, SYSROOT, TOOLS, MIMEDB, ... (source it)
 #   $AIROS_SDK/ARCH/sysroot    boot/system with haiku + haiku_devel, the build
@@ -23,7 +24,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-ARCH=${1:?usage: build-sdk.sh x86_64|arm64 [ref]}
+ARCH=${1:?usage: build-sdk.sh x86_64|arm64|riscv64 [ref]}
 REF=${2:-origin/master}
 TRIPLET=$(haiku_triplet "$ARCH")
 CLONE=$AIROS_SRC/haiku

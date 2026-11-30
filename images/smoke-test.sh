@@ -13,6 +13,15 @@
 #   arm64   qemu-system-aarch64 (virt, UEFI firmware), the ISO as a USB disk,
 #           with an empty NVMe drive the boot device scan must get through
 #           (the ROCK 5 starts from NVMe)
+#   riscv64 qemu-system-riscv64 (virt, one CPU and 1 GiB as the ClockworkPi
+#           R-01 has; OpenSBI and U-Boot in S-mode as the UEFI firmware), the
+#           SD image as a virtio disk, twice: on QEMU's generic CPU and on its
+#           T-Head C906, the R-01's CPU, where the loader's check for
+#           T-Head's memory attribute extension runs (QEMU's C906 does not
+#           have the extension itself). QEMU has no Allwinner D1 machine, so
+#           the R-01's boot chain is only checked to be in place: an
+#           Allwinner SPL at 8 KiB ahead of the first partition. No guest
+#           tests yet.
 #   rpi4    not booted (QEMU's raspi4b cannot run Haiku's Pi loader). The one
 #           SD image starts the Raspberry Pi 4 and the Pi 5 (and 400, 500,
 #           CM4, CM5), so what each board needs is checked instead: the
@@ -48,7 +57,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-TARGET=${1:?usage: smoke-test.sh x86_64|arm64|rpi4|cubie [image dir]}
+TARGET=${1:?usage: smoke-test.sh x86_64|arm64|rpi4|cubie|riscv64 [image dir]}
 DIR=${2:-$AIROS_ARTIFACTS/images/$TARGET/latest}
 DIR=$(readlink -f "$DIR")
 TIMEOUT=${SMOKE_TIMEOUT:-240}
@@ -87,10 +96,40 @@ work=$(mktemp -d "$TMPDIR/smoke-$TARGET-XXXXXX")
 
 xz -dc "$image" > "$work/image"
 
-# Verify the design editor and its build gate in the finished BFS on every target.
+# Verify the design editor and its build gate in the finished BFS on every
+# target that has the applications (riscv64 has none yet).
 tools=$AIROS_BUILD/haiku-$TARGET/objects/linux/x86_64/release/tools
-python3 "$AIROS_CI/images/image-package.py" require "$work/image" "$tools" figcraft \
+[[ $TARGET == riscv64 ]] || python3 "$AIROS_CI/images/image-package.py" require "$work/image" "$tools" figcraft \
     apps/FigCraft bin/figcraft-cli data/deskbar/menu/Developer/FigCraft
+
+if [[ $TARGET == riscv64 ]]; then
+	# The layout: the EFI system partition from 4 MiB, the BFS volume, the
+	# StarFive SDK U-Boot's partition; the loader on the ESP; and the
+	# ClockworkPi R-01's boot chain at 8 KiB, which starts with an Allwinner
+	# SPL ("eGON.BT0" after its jump) and ends before the first partition.
+	python3 - "$work/image" <<'PY_CHECK' > "$DIR/layout.log"
+import json, subprocess, sys
+path = sys.argv[1]
+parts = json.loads(subprocess.check_output(['/sbin/sfdisk', '-J', path]))['partitiontable']['partitions']
+assert len(parts) == 3, parts
+assert parts[0]['start'] == 8192 and parts[0]['type'].lower() == 'ef', parts[0]
+assert parts[1]['type'].lower() == 'eb', parts[1]
+assert parts[2]['type'].lower() == 'c', parts[2]
+with open(path, 'rb') as image:
+    image.seek(8192 + 4)
+    assert image.read(8) == b'eGON.BT0', 'no Allwinner SPL at 8 KiB'
+    image.seek(8192 + 16)
+    spl = int.from_bytes(image.read(4), 'little')
+    assert 0 < spl < parts[0]['start'] * 512 - 8192, spl
+    print(f'Allwinner SPL of {spl} bytes at 8 KiB; partitions:')
+for part in parts:
+    print(f"  {part['start']:>8} +{part['size']:<8} type {part['type']}")
+PY_CHECK
+	for required in EFI/BOOT/BOOTRISCV64.EFI uEnv.txt; do
+		mdir -i "$work/image@@$((8192 * 512))" "::/$required" >> "$DIR/layout.log"
+	done
+	cat "$DIR/layout.log"
+fi
 
 if [[ $TARGET == cubie ]]; then
 	# The board boot chain is outside the GPT partitions. Verify it and the
@@ -298,6 +337,24 @@ qemu_for() {
 				-device ramfb)
 			usb_ports=(24 25 26)
 			must_log=("$nvme_attached") ;;
+		riscv64/uefi-virtio|riscv64/uefi-virtio-c906)
+			# OpenSBI is QEMU's own; U-Boot (S-mode) the pinned Ubuntu
+			# build (sdk/build-riscv64-host.sh). The image is opened as a
+			# snapshot. The keyboard and tablet sit on the xHCI's ports 1
+			# and 2 as QEMU assigns them.
+			. "$AIROS_TOOLCHAIN/riscv64-host/env.sh"
+			local cpu=rv64
+			[[ $1 != *-c906 ]] || cpu=thead-c906
+			qemu=(qemu-system-riscv64 -M virt -cpu $cpu -m 1024 -smp 1
+				-bios default -kernel "$QEMU_UBOOT"
+				-drive if=none,id=disk,format=raw,snapshot=on,file="$image"
+				-device virtio-blk-device,drive=disk
+				-device virtio-gpu-device
+				-device qemu-xhci -device usb-kbd -device usb-tablet
+				-netdev user,id=net -device virtio-net-device,netdev=net)
+			# The loader says which CPU it found.
+			[[ $1 != *-c906 ]] \
+				|| must_log=('T-Head C9xx CPU|the loader did not recognise the T-Head C906') ;;
 		*) die "no QEMU set-up for $TARGET/$1" ;;
 	esac
 }
@@ -388,6 +445,11 @@ boot() {
 case $TARGET in
 	x86_64) boots=(bios-cd uefi-usb uefi-nvme) ;;
 	arm64|cubie) boots=(uefi-usb) ;;
+	riscv64)
+		"$AIROS_CI/sdk/build-riscv64-host.sh" > /dev/null
+		boots=(uefi-virtio uefi-virtio-c906)
+		# QEMU emulates the CPU: the boot takes about twice an arm64 one
+		TIMEOUT=${SMOKE_TIMEOUT:-420} ;;
 	*) die "unknown target $TARGET" ;;
 esac
 # The debug kernel starts the way the machines it is for start: from NVMe on

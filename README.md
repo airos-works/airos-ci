@@ -10,7 +10,7 @@ on a server of its own, **airos-summit**
 
 | Pipeline | Runs from | On | Makes |
 |---|---|---|---|
-| Images | `airos-works/haiku` `.github/workflows/airos-images.yml` | pushes to `master`, nightly, by hand | `airos-x86_64.iso` (X399 and other PCs; EFI and BIOS), `airos-arm64.iso` (ROCK 5 ITX and other UEFI arm64 boards), `airos-rpi4.img` (Raspberry Pi 4 and 5 SD card for Balena Etcher, one image for both; boots with no install), `airos-cubie.img` (Radxa Cubie A7S SD card) |
+| Images | `airos-works/haiku` `.github/workflows/airos-images.yml` | pushes to `master`, nightly, by hand | `airos-x86_64.iso` (X399 and other PCs; EFI and BIOS), `airos-arm64.iso` (ROCK 5 ITX and other UEFI arm64 boards), `airos-rpi4.img` (Raspberry Pi 4 and 5 SD card for Balena Etcher, one image for both; boots with no install), `airos-cubie.img` (Radxa Cubie A7S SD card), and, built and smoke-tested but not published, `airos-riscv64.img` ([below](#the-risc-v-image)) |
 | Applications | each app repository's `.github/workflows/airos.yml` → [`app.yml`](.github/workflows/app.yml) | pushes to `main` | x86_64 and arm64 packages of Amp, airTime, Kiri, Clipper, MSGA, airShot, AirTop, Burrow, Natter, Turbo Chook, Snap, WordCraft, Proton VPN, Proton Mail Bridge, Aurora and Code - OSS; every app builds from its `main` branch (Code - OSS from `haiku`, MSGA from `airos`); a rolling `latest` release and the "Latest builds" section of each README |
 | Office, Media, Bridge and Mail | each image build → [`build-pinned.sh`](apps/build-pinned.sh) | source pins and image SDK | Clipper, MSGA, WordCraft, GridCraft, DeckCraft and PdfCraft (Office), PhotoCraft, LightCraft, VectorCraft, EffectCraft and FilmCraft (Media), Proton Mail Bridge and Mail for x86_64 and ARM64; with verified Deskbar menu links |
 | Summit | `airos-works/summit` `.github/workflows/airos.yml` → [`summit.yml`](.github/workflows/summit.yml) | pushes to `main`, nightly at 13:17 UTC (two hours before the images) | `summit_webkit` (the WebKit engine), `summit` (the browser) and `summit_webkitlegacy` (HaikuWebKit's BWebView API on the engine); with `haiku-releases`, the first two for stock Haiku R1/beta6 ([below](#builds-for-stock-haiku)) |
@@ -336,6 +336,43 @@ CI's `airos_openssl` (`HAIKU_ARM64_OPENSSL_PACKAGE`).
 
 First-boot setup can grow the Pi's system volume to fill the SD card:
 [docs/rpi4-sd-auto-resize.md](docs/rpi4-sd-auto-resize.md).
+
+## The RISC-V image
+
+`images/build-image.sh riscv64` builds `airos-riscv64.img`, an SD card image
+for RISC-V boards whose firmware offers UEFI, with the boot chain of the
+ClockworkPi uConsole and DevTerm R-01 (Allwinner D1) ahead of its first
+partition. The Haiku tree's `docs/riscv64/README.md` says what it runs on;
+on 2026-11-30 that is QEMU only.
+
+- **Not published.** The workflow builds and smoke-tests it and skips every
+  publishing step for it: no GitHub prerelease, no System Updater feed (the
+  image is no release: it has no `airos_release` package), nothing on the
+  website. The image stays on the build server
+  (`$AIROS_ARTIFACTS/images/riscv64/<stamp>/`, as every target's), which is
+  where to take it from for a test. Publishing it means removing the
+  `matrix.target != 'riscv64'` conditions in the Haiku tree's
+  `.github/workflows/airos-images.yml`, giving `images/publish-github.py` the
+  target, and deciding on a System Updater feed.
+- **Contents**: the system as the tree builds it (`@airos-riscv64` in
+  `tools/airos/ci/UserBuildConfig`) with HaikuPorts' riscv64 packages. None
+  of the applications, Summit or the libraries CI builds exist for riscv64,
+  and the image takes nothing from the package pool.
+- **SDK**: `sdk/build-sdk.sh riscv64` builds the cross compiler and the tree
+  in `$AIROS_BUILD/haiku-riscv64`, as for the other architectures.
+- **Boot chain**: the tree's `tools/riscv64/d1/build-u-boot.sh` (a pinned
+  commit of smaeul/u-boot `d1-wip`, with OpenSBI) and
+  `tools/riscv64/build-sd-image.sh`. Its host tools come from
+  `sdk/build-riscv64-host.sh`: the riscv64 Linux cross compiler, OpenSBI,
+  SWIG and OpenSSL's headers, unpacked from the checksum-pinned Ubuntu
+  packages of `sdk/riscv64-host.lock.json` without root, like the Cubie's.
+  The build server needs the Python headers (`python3-dev`) besides.
+- **Smoke test**: the partition layout and the SPL at 8 KiB are checked, then
+  QEMU's `virt` machine boots the image twice with one CPU and 1 GiB (as the
+  R-01), U-Boot in S-mode as the UEFI firmware (the lock file's `u-boot-qemu`):
+  on the generic CPU and on QEMU's T-Head C906. QEMU has no Allwinner D1
+  machine, so the R-01's own boot chain, its memory attribute bits, interrupt
+  controller and SD card controller are not exercised.
 
 ## Build dashboard
 

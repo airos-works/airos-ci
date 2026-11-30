@@ -24,7 +24,10 @@ DEV_PKGS="curl ca-certificates gnupg jq gh git-lfs ccache cmake ninja-build meso
  socat python3-pil llvm-18-dev libclang-18-dev libclc-18-dev libllvmspirvlib-18-dev
  spirv-tools spirv-tools-dev spirv-headers glslang-tools meson python3-mako python3-pycparser python3-yaml
  python3-packaging libexpat1-dev libdrm-dev
- ruby gperf unifdef patchelf"
+ ruby gperf unifdef patchelf
+ python3-dev python3-setuptools"
+# (python3-dev, python3-setuptools: the RISC-V image's U-Boot builds its
+# Python libfdt for binman, sdk/build-riscv64-host.sh)
 
 echo "### installing packages"
 missing=""

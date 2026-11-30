@@ -11,6 +11,15 @@
 #   rpi4    airos-rpi4.img     Raspberry Pi 4 and 5 SD card image (one image for
 #                              both, and the 400, 500, CM4 and CM5), boots directly
 #   cubie   airos-cubie.img    Radxa Cubie A7S SD card with its boot chain
+#   riscv64 airos-riscv64.img  SD card for RISC-V boards with UEFI firmware,
+#                              with the boot chain of the ClockworkPi uConsole
+#                              and DevTerm R-01 (Allwinner D1). The system as
+#                              the tree builds it, with HaikuPorts' riscv64
+#                              packages: none of the applications below exist
+#                              for riscv64. Built and smoke-tested, but not
+#                              published (the workflow skips its publishing
+#                              steps, and it is no release: no System Updater
+#                              feed), until it has been tried on the R-01.
 #
 # The image (xz-compressed, with SHA-256 sums and a manifest of everything that
 # went in) is published to $AIROS_ARTIFACTS/images/TARGET/<stamp>/ and
@@ -23,13 +32,14 @@ set -euo pipefail
 umask 002
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-TARGET=${1:?usage: build-image.sh x86_64|arm64|rpi4|cubie [ref]}
+TARGET=${1:?usage: build-image.sh x86_64|arm64|rpi4|cubie|riscv64 [ref]}
 REF=${2:-origin/master}
 case $TARGET in
 	x86_64) ARCH=x86_64 PROFILE=nightly-airos-x86_64 JAM_TARGET= IMAGE=airos-x86_64.iso ;;
 	arm64)  ARCH=arm64 PROFILE=airos-arm64 JAM_TARGET= IMAGE=airos-arm64.iso ;;
 	rpi4)   ARCH=arm64 PROFILE=airos-rpi4 JAM_TARGET=airos-rpi-image IMAGE=airos-rpi4.img ;;
 	cubie)  ARCH=arm64 PROFILE=airos-cubie JAM_TARGET= IMAGE=airos-cubie.img ;;
+	riscv64) ARCH=riscv64 PROFILE=airos-riscv64 JAM_TARGET= IMAGE=airos-riscv64.img ;;
 	*) die "unknown target $TARGET" ;;
 esac
 # The build's record for the build dashboard (lib/status.py): opened before the
@@ -106,15 +116,20 @@ IMAGE_APPS+=(docker_cli docker_engine containerd docker_buildx docker_compose do
 # The Linux VM that runs containers from Linux images (built by the docker
 # job): NVMM on x86_64, emulation (TCG, much slower) on arm64.
 IMAGE_APPS+=(linuxvm)
+# riscv64: none of them is built for it, and it takes nothing from the pool.
+if [[ $ARCH == riscv64 ]]; then
+	IMAGE_APPS=()
+	PINNED_SETS=()
+fi
 # airDroid: Android apps in a Linux VM on NVMM (Waydroid's model; its own CI
 # job), x86_64 only: arm64 has no hypervisor. Android itself (about 1 GB) is
 # downloaded on its first start. It needs BFS's gap fix (haiku 4879942cdc):
 # before it, the guest's disk image came out corrupt.
 [[ $TARGET != x86_64 ]] || IMAGE_APPS+=(airdroid)
-PINNED_SETS+=(bridge)
 if [[ $TARGET == x86_64 ]]; then
-	PINNED_SETS+=(mail)
-else
+	PINNED_SETS+=(bridge mail)
+elif [[ $ARCH == arm64 ]]; then
+	PINNED_SETS+=(bridge)
 	IMAGE_APPS+=(nodejs22)
 fi
 # Every one of them is required: stop now, before the long builds, rather than
@@ -126,7 +141,7 @@ done
 [[ ${#missing[@]} -eq 0 ]] || die "not in the package pool $AIROS_PACKAGES/$ARCH: ${missing[*]}"
 # Proton VPN, in every image (x86_64 and arm64 builds are in the pool); the
 # copy below stops the image if it is missing.
-IMAGE_APPS+=(proton_vpn)
+[[ $ARCH == riscv64 ]] || IMAGE_APPS+=(proton_vpn)
 
 # 1. Haiku at REF: the SDK build updates the worktree and the build directory
 #    of the architecture and builds haiku.hpkg and the host tools.
@@ -246,7 +261,7 @@ done
 # arm64 HaikuPorts' Wi-Fi firmware (deps/build-firmware.sh).
 for file in "$pool"/airos_*-"$ARCH".hpkg "$pool"/rock5_*-"$ARCH".hpkg \
 		"$pool"/wpa_supplicant-*-"$ARCH".hpkg "$pool"/*_wifi_firmwares-*-any.hpkg "$any"/*.hpkg; do
-	[[ -e $file ]] && cp "$file" "$WORK/packages/"
+	[[ $ARCH != riscv64 && -e $file ]] && cp "$file" "$WORK/packages/"
 done
 if [[ $ARCH == x86_64 ]]; then
 	# The applications' x86_64 requirements that the build system's HaikuPorts
@@ -282,7 +297,7 @@ if [[ $ARCH == x86_64 ]]; then
 	if grep -q "^rule SuppressHaikuImagePackages" "$HAIKU_SOURCE/build/jam/ImageRules"; then
 		"$AIROS_CI/deps/deskbar-repack.sh" x86_64 vision Utilities "$WORK/packages" > /dev/null
 	fi
-else
+elif [[ $ARCH == arm64 ]]; then
 	# curl and Summit use /boot/system/data/ssl/CARootCertificates.pem.
 	# HaikuPorts' architecture-neutral packages go in as they are (zstd):
 	# arm64 images read zstd since 27 October 2026.
@@ -607,7 +622,9 @@ if grep -q "^rule AirosMoveToPayload" "$HAIKU_SOURCE/tools/airos/ci/UserBuildCon
 else
 	cp -a "$WORK/apps/." "$WORK/demos/"
 fi
-if grep -q "^rule AirosMoveToPayload" "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig"; then
+# (riscv64 is no release: nothing is published for System Updater to read)
+if [[ $TARGET != riscv64 ]] \
+		&& grep -q "^rule AirosMoveToPayload" "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig"; then
 	release=$WORK/release-inputs
 	# arm64: the airos_release package moves an older install's HaikuPorts
 	# entry to the repository air/OS serves (images/package-repo.py,
@@ -731,12 +748,35 @@ if [[ $TARGET == cubie ]]; then
 		"$HAIKU_SOURCE/tools/cubie-a7s/build-sd-image.sh" \
 		"$BUILD/haiku-airos-cubie.image" "$BUILD/$IMAGE"
 fi
+if [[ $TARGET == riscv64 ]]; then
+	# The boot chain of the ClockworkPi R-01 (U-Boot's SPL, OpenSBI and U-Boot
+	# with UEFI, for the Allwinner D1) ahead of the first partition of the
+	# image jam made: the tree's tools/riscv64, with the pinned host tools of
+	# sdk/build-riscv64-host.sh.
+	build_stage "image" "the ClockworkPi R-01's boot chain"
+	"$AIROS_CI/sdk/build-riscv64-host.sh"
+	. "$AIROS_TOOLCHAIN/riscv64-host/env.sh"
+	UBOOT_SRC=$AIROS_SRC/u-boot-d1 UBOOT_BUILD=$AIROS_BUILD/u-boot-d1 \
+		"$HAIKU_SOURCE/tools/riscv64/d1/build-u-boot.sh" "$WORK/u-boot-sunxi-with-spl.bin"
+	"$HAIKU_SOURCE/tools/riscv64/build-sd-image.sh" \
+		"$BUILD/haiku-airos-riscv64.mmc" "$BUILD/$IMAGE" "$WORK/u-boot-sunxi-with-spl.bin"
+	# What the boot chain was built from, for the manifest
+	mkdir -p "$gl"
+	{
+		echo "u_boot $(git -C "$AIROS_SRC/u-boot-d1" rev-parse HEAD) (smaeul/u-boot d1-wip," \
+			"with the tree's tools/riscv64/d1)"
+		echo "opensbi $(json "$AIROS_CI/sdk/riscv64-host.lock.json" \
+			'[p["version"] for p in d if p["package"] == "opensbi"][0]') (Ubuntu's opensbi package)"
+		echo "host_tools $(cat "$AIROS_TOOLCHAIN/riscv64-host/key")"
+		echo "sha256 $(sha256sum "$WORK/u-boot-sunxi-with-spl.bin" | cut -d' ' -f1)"
+	} > "$gl/bootchain-sources.txt"
+fi
 [[ -f $BUILD/$IMAGE ]] || die "build made no $IMAGE"
 # The regression tests the smoke test runs inside the image (the tree's
 # tools/airos/ci/guest-tests: one jam target per line; images/guest-tests.py).
-# The Pi's image is not booted in QEMU.
+# The Pi's image is not booted in QEMU; riscv64's is, without them so far.
 guest_tests=()
-if [[ $TARGET != rpi4 && -f $HAIKU_SOURCE/tools/airos/ci/guest-tests ]]; then
+if [[ $TARGET != rpi4 && $TARGET != riscv64 && -f $HAIKU_SOURCE/tools/airos/ci/guest-tests ]]; then
 	mapfile -t guest_tests < <(sed -e 's/#.*//' "$HAIKU_SOURCE/tools/airos/ci/guest-tests" \
 		| awk 'NF { print $1 }')
 fi
@@ -851,9 +891,10 @@ for path in sorted(glob.glob(os.path.join(inputs, "*-sources.txt"))
     sources[name] = dict(line.split(" ", 1) for line in open(path).read().splitlines() if " " in line)
 json.dump({
     "inputs": sources,
-    "office": json.load(open(os.path.join(pkgdir, "office-sources.json"))),
-    "developer": json.load(open(os.path.join(pkgdir, "developer-sources.json"))),
-    "media": json.load(open(os.path.join(pkgdir, "media-sources.json"))),
+    # (riscv64 has none of the pinned sets)
+    "office": json.load(open(os.path.join(pkgdir, "office-sources.json"))) if os.path.exists(os.path.join(pkgdir, "office-sources.json")) else None,
+    "developer": json.load(open(os.path.join(pkgdir, "developer-sources.json"))) if os.path.exists(os.path.join(pkgdir, "developer-sources.json")) else None,
+    "media": json.load(open(os.path.join(pkgdir, "media-sources.json"))) if os.path.exists(os.path.join(pkgdir, "media-sources.json")) else None,
     "bridge": json.load(open(os.path.join(pkgdir, "bridge-sources.json"))) if os.path.exists(os.path.join(pkgdir, "bridge-sources.json")) else None,
     "mail": json.load(open(os.path.join(pkgdir, "mail-sources.json"))) if os.path.exists(os.path.join(pkgdir, "mail-sources.json")) else None,
     "recipe": {"repository": "https://github.com/airos-works/airos-ci",

@@ -104,6 +104,7 @@ tr:last-child td { border-bottom: 0; }
     <button class="primary" data-build="arm64">ARM64 / EFI</button>
     <button class="primary" data-build="rpi4">Raspberry Pi</button>
     <button class="primary" data-build="cubie">Cubie A7S</button>
+    <button class="primary" data-build="riscv64">RISC-V</button>
     <button class="primary" data-build="all">All 3</button>
     <label class="clean"><input type="checkbox" id="clean"> Clean build (Haiku from scratch; much slower)</label>
   </div>
@@ -122,7 +123,7 @@ tr:last-child td { border-bottom: 0; }
 </main>
 <div id="zoom"><img alt=""></div>
 <script>
-const ORDER = ["x86_64", "arm64", "rpi4", "cubie"];
+const ORDER = ["x86_64", "arm64", "rpi4", "cubie", "riscv64"];
 const ORIGIN = {web: "dashboard", ci: "CI (GitHub)", shell: "shell"};
 let state = null, logId = null;
 
@@ -255,7 +256,8 @@ async function loadLog() {
 }
 
 async function build(which) {
-  const targets = which === "all" ? ORDER : [which];
+  // "All" starts the published images; RISC-V has its own button
+  const targets = which === "all" ? ORDER.filter(n => n !== "riscv64") : [which];
   const clean = $("#clean").checked;
   if (clean && !confirm(`Build ${targets.join(", ")} from scratch? Haiku is compiled again entirely, which takes much longer.`)) return;
   $("#message").textContent = "Starting…";
