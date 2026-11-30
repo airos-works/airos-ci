@@ -2378,8 +2378,53 @@ mail_arm64_deps() {
 	cp "$hb/install/lib/libharfbuzz-subset.a" "$root/develop/lib/"
 }
 
+# Proton Mail's engine for Mail: the mail-engine helper of the Bridge fork
+# pinned beside Mail in apps/mail.lock.json, built with build_proton_bridge's
+# Go toolchain and module cache. Mail starts it as lib/mail/ProtonEngine, so a
+# Proton account is set up by signing in inside Mail. Sets MAIL_ENGINE (the
+# helper, with SOURCE.txt beside it) and MAIL_ENGINE_SOURCE (the snapshot it
+# was built in, for its license files).
+build_mail_engine() {
+	local repo=$APPS/proton-bridge
+	[[ -f $repo/tools/haiku/build-mail-engine.sh ]] \
+		|| die "Mail's Proton engine needs a proton-bridge source with tools/haiku/build-mail-engine.sh in $APPS"
+	snapshot proton-bridge airos_mail_engine
+	MAIL_ENGINE_SOURCE=$SRC MAIL_ENGINE=$BUILDDIR/mail-engine
+	local host=${PROTON_BRIDGE_HOST_BUILD:-$AIROS_TOOLCHAIN/proton-bridge}
+	local goroot=${PROTON_BRIDGE_GOROOT:-$host/go-haiku}
+	local cache=${PROTON_BRIDGE_CACHE:-$AIROS_CACHE/proton-bridge}
+	local goarch=amd64 revision origin
+	[[ $ARCH == x86_64 ]] || goarch=arm64
+	revision=$(git -C "$repo" describe --always --dirty --match "")
+	origin=$(git -C "$repo" remote get-url origin 2>/dev/null || echo unknown)
+	mkdir -p "$host"
+	(
+		# The Go toolchain and module cache are shared with the Bridge build.
+		flock 8
+		export BRIDGE_HOST_BUILD=$host BRIDGE_DOWNLOAD_CACHE=$cache JOBS=${PROTON_BRIDGE_JOBS:-8}
+		if [[ -z ${PROTON_BRIDGE_GOROOT:-} ]]; then
+			"$SRC/tools/haiku/build-go-toolchain.sh"
+		fi
+		export BRIDGE_REVISION=$revision BRIDGE_BUILD_DIR=$BUILDDIR
+		export GOROOT=$goroot GOPATH=$cache/gopath
+		export GOCACHE=$cache/go-build GOARCH=$goarch
+		export HAIKU_CROSS=${CROSS%-} HAIKU_SYSROOT=$SYSROOT
+		. "$SRC/tools/haiku/env.sh"
+		"$SRC/tools/haiku/build-mail-engine.sh"
+	) 8>"$host/build.lock"
+	[[ -x $MAIL_ENGINE ]] || die "no Proton engine helper was built"
+	printf '%s\n' 'Proton engine helper of Mail (lib/mail/ProtonEngine)' \
+		'Built from cmd/mail-engine of the air/OS port of Proton Mail Bridge.' \
+		"Source:   $origin" \
+		"Revision: $(git -C "$repo" rev-parse HEAD)" \
+		'License:  GNU General Public License, version 3 or later (see LICENSE and COPYING_NOTES.md)' \
+		> "$BUILDDIR/SOURCE.txt"
+}
+
 build_airos_mail() {
 	note Mail
+	local MAIL_ENGINE MAIL_ENGINE_SOURCE
+	build_mail_engine
 	snapshot mail airos_mail
 	local work=$APPBUILD/airos_mail stamp version staged
 	stamp=$(TZ=UTC git -C "$APPS/mail" show -s --format=%cd --date=format-local:%Y%m%d.%H%M HEAD)
@@ -2409,9 +2454,11 @@ build_airos_mail() {
 		MAIL_BUILD_TYPE=Release MAIL_EXTRA_ROOTS=$work/deps \
 		MAIL_CXX_FLAGS="-Wl,-rpath-link,$libs/lib -Wl,-rpath-link,$libs/develop/lib -Wl,-rpath-link,$SUMMIT_ENGINE/lib" \
 		MAIL_WEBKIT_LIBRARY=$SUMMIT_ENGINE/lib/libWebKit.so.1 MAIL_WEBKIT_INCLUDE_DIR=$SUMMIT_WEBKIT_HEADERS \
+		MAIL_PROTON_ENGINE=$MAIL_ENGINE MAIL_PROTON_SOURCE=$MAIL_ENGINE_SOURCE \
 		MAIL_CMAKE_ARGS=-DBUILD_TESTING=OFF JOBS=$JOBS bash "$SRC/tools/cross-build.sh"
 	stage_begin
 	cmake --install "$BUILDDIR" --prefix "$STAGE" >/dev/null
+	[[ -x $STAGE/lib/mail/ProtonEngine ]] || die "Mail's package has no Proton engine helper"
 	local binary
 	for binary in apps/Mail lib/mail/MailPreview; do
 		# GNU strip drops the appended resources: the app's and its fonts and icons.
@@ -2435,7 +2482,7 @@ build_airos_mail() {
 	local FARM=$work/report-deps
 	mkdir -p "$FARM"
 	ln -sfn "$libs/develop/lib" "$FARM/lib"
-	finish_package airos_mail apps/Mail lib/mail/MailPreview
+	finish_package airos_mail apps/Mail lib/mail/MailPreview lib/mail/ProtonEngine
 }
 
 # --- Proton VPN -------------------------------------------------------------

@@ -81,6 +81,11 @@ Haiku has no arm64 release, so the release targets are x86_64 only.
   during image assembly, installed as `apps/Mail` with Haiku's Mail icon and
   its **Applications → Mail** Deskbar entry (verified), and made the preferred
   application for email messages and mailto links by a post-install script.
+  Proton Mail accounts sign in inside Mail: the package carries the Bridge
+  engine as the helper `lib/mail/ProtonEngine`, built from the Bridge fork's
+  `cmd/mail-engine` at the `proton-bridge` commit pinned in the same lock file
+  (with the Bridge build's Go toolchain), together with its license and
+  source revision.
   It reads mail with Summit's engine. x86_64 links HaikuPorts' ICU 74,
   HarfBuzz, libxml2, curl and SQLite; ARM64 links the base system's ICU 74,
   GNU libiconv (`deps/recipes/libiconv.sh`, `airos_libiconv`), the libraries

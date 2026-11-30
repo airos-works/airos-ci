@@ -7,7 +7,7 @@
 # FilmCraft), developer (FigCraft), bridge (Proton Mail Bridge) or
 # mail (Mail, which replaces Haiku's). An entry with a "binary" is an
 # application; one without is a source the applications build with
-# (craft-fonts). Called under the image's architecture lock, after its SDK has
+# (craft-fonts; proton-bridge, whose engine Mail carries for Proton Mail). Called under the image's architecture lock, after its SDK has
 # been built. Copies the packages and SET-sources.json (the pins, for the
 # image manifest) to OUTPUT_DIR.
 set -euo pipefail

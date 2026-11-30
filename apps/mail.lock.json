@@ -2,10 +2,16 @@
   "airos_mail": {
     "repository": "https://github.com/airos-works/mail.git",
     "branch": "main",
-    "commit": "d25f6e279244f3170ff9eb7faa929bd221a58b77",
+    "commit": "69ee41ab7d07a229abf35d869c80f67b57095c9e",
     "source_directory": "mail",
     "binary": "Mail",
     "menu_folder": "Applications",
     "menu_name": "Mail"
+  },
+  "proton-bridge": {
+    "repository": "https://github.com/airos-works/proton-bridge.git",
+    "branch": "master",
+    "commit": "a908e1d1b42f1742d0ba42c0de09f17513ae6f3a",
+    "source_directory": "proton-bridge"
   }
 }
