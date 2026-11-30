@@ -94,6 +94,17 @@ Haiku has no arm64 release, so the release targets are x86_64 only.
   tree leaves Haiku's Mail out of x86_64 and arm64 images
   (`build/jam/images/definitions/regular`); arm64 images take Mail only from a
   tree that does.
+- **rclone** (airos-works/rclone, branch `airos`: upstream's release with
+  the Haiku port in its `airos` directory), on every target, riscv64
+  included: the `rclone` command, and the engine of **Cloud Storage**, the
+  Haiku tree's preferences panel and `cloud_storage_server`, which keep
+  folders in sync with Dropbox, Google Drive, OneDrive, Proton Drive,
+  Nextcloud and other services (the tree's `docs/airos/CLOUD-STORAGE.md`).
+  `deps/build-rclone.sh` builds the package with the fork's own
+  `airos/build.sh` and the air/OS Go toolchain, without cgo, from the commit
+  pinned in `forks/forks.lock.json`; its Go modules are downloaded once into
+  `$AIROS_CACHE/rclone` (pinned by the fork's `go.sum`). It cannot mount
+  remotes (no FUSE without cgo) and does not update itself.
 - **Snap** (airos-works/snap), in Deskbar's Demos folder beside GLTeapot: a
   photo booth whose camera effects are GLSL shaders on the GPU, some of them
   reacting to the microphone or to music. It runs only where OpenGL 3.1 is
@@ -355,9 +366,12 @@ on 2026-11-30 that is QEMU only.
   `.github/workflows/airos-images.yml`, giving `images/publish-github.py` the
   target, and deciding on a System Updater feed.
 - **Contents**: the system as the tree builds it (`@airos-riscv64` in
-  `tools/airos/ci/UserBuildConfig`) with HaikuPorts' riscv64 packages. None
+  `tools/airos/ci/UserBuildConfig`) with HaikuPorts' riscv64 packages, and
+  `rclone` (`deps/build-rclone.sh`: Go cross-compiles it, so it is the one
+  package CI builds for riscv64), which the tree's Cloud Storage preferences
+  sync with. None
   of the applications, Summit or the libraries CI builds exist for riscv64,
-  and the image takes nothing from the package pool.
+  and the image takes nothing else from the package pool.
 - **SDK**: `sdk/build-sdk.sh riscv64` builds the cross compiler and the tree
   in `$AIROS_BUILD/haiku-riscv64`, as for the other architectures.
 - **Boot chain**: the tree's `tools/riscv64/d1/build-u-boot.sh` (a pinned

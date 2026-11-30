@@ -592,5 +592,14 @@
     "repo": "intel-vaapi-driver",
     "upstream": "https://github.com/intel/intel-vaapi-driver.git",
     "url": "https://github.com/airos-works/intel-vaapi-driver.git"
+  },
+  "rclone": {
+    "base": "v1.76.0",
+    "base_commit": "e982ff36668f5130d94b4f70409babb3d964df42",
+    "branch": "airos",
+    "commit": "5b0f881fd4ece1b57da2c8f88e512cc99141047e",
+    "repo": "rclone",
+    "upstream": "https://github.com/rclone/rclone.git",
+    "url": "https://github.com/airos-works/rclone.git"
   }
 }

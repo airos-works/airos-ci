@@ -15,8 +15,8 @@
 #                              with the boot chain of the ClockworkPi uConsole
 #                              and DevTerm R-01 (Allwinner D1). The system as
 #                              the tree builds it, with HaikuPorts' riscv64
-#                              packages: none of the applications below exist
-#                              for riscv64. Built and smoke-tested, but not
+#                              packages and rclone: none of the applications
+#                              below exist for riscv64. Built and smoke-tested, but not
 #                              published (the workflow skips its publishing
 #                              steps, and it is no release: no System Updater
 #                              feed), until it has been tried on the R-01.
@@ -116,7 +116,8 @@ IMAGE_APPS+=(docker_cli docker_engine containerd docker_buildx docker_compose do
 # The Linux VM that runs containers from Linux images (built by the docker
 # job): NVMM on x86_64, emulation (TCG, much slower) on arm64.
 IMAGE_APPS+=(linuxvm)
-# riscv64: none of them is built for it, and it takes nothing from the pool.
+# riscv64: none of them is built for it; of the pool it takes rclone only
+# (below).
 if [[ $ARCH == riscv64 ]]; then
 	IMAGE_APPS=()
 	PINNED_SETS=()
@@ -247,6 +248,16 @@ for app in "${IMAGE_APPS[@]}"; do
 	[[ -n $file ]] || die "$app left the package pool during the build"
 	cp "$file" "$WORK/packages/"
 done
+# rclone, on every target, riscv64 too (Go cross-compiles it; of the SDK it
+# takes the package tool only): the command, and the engine of Cloud Storage,
+# the tree's preferences panel and cloud_storage_server. From the fork pinned
+# in forks/forks.lock.json (deps/build-rclone.sh, under this build's lock;
+# nothing to do while the pin and the script stay the same).
+build_stage "rclone" "deps/build-rclone.sh"
+"$AIROS_CI/deps/build-rclone.sh" "$ARCH"
+file=$(ls "$pool"/rclone-[0-9]*-"$ARCH".hpkg 2>/dev/null | head -n 1 || true)
+[[ -n $file ]] || die "deps/build-rclone.sh left no rclone package in $pool"
+cp "$file" "$WORK/packages/"
 # Office, Media and Developer are part of every release image: build-pinned.sh stops the
 # image (and verify-pinned.sh checks it again) instead of silently publishing
 # one without a requested application.
