@@ -1,32 +1,43 @@
 #!/usr/bin/env bash
-# build-gl-x86_64.sh (AIROS_TARGET=r1beta6: against the Haiku R1/beta6 SDK,
-# for Summit's Haiku build; results then in gl/x86_64-r1beta6{,-mesa})
+# build-gl-private.sh [ARCH] (default x86_64; AIROS_TARGET=r1beta6: against the
+# stock Haiku SDK of that target, for Summit's Haiku build; results then in
+# gl/ARCH-r1beta6{,-mesa})
 #
-# The x86_64 GL stack of Summit's engine, as Summit's tools/mesa-vm builds it,
-# from the forks: airos-works/libglvnd (airos-1.7.0) and airos-works/mesa
-# (airos-25.3.6-x86_64: Mesa 25.3.6 with Summit's Haiku x86_64 changes), with
-# EGL and OpenGL ES, and the Gallium drivers llvmpipe (HaikuPorts' LLVM 21),
-# softpipe and zink (HaikuPorts' Vulkan loader; a GPU with a Vulkan driver).
-# Stock Haiku's Mesa has no EGL, so the x86_64 summit_webkit package carries
+# The GL stack Summit's engine carries where the system has no EGL, as
+# Summit's tools/mesa-vm builds it, from the forks: airos-works/libglvnd
+# (airos-1.7.0) and airos-works/mesa (airos-25.3.6-x86_64: Mesa 25.3.6 with
+# Summit's Haiku changes for drawing into a stock app_server), with EGL and
+# OpenGL ES. Stock Haiku's Mesa has no EGL (and arm64 Haiku has no Mesa at
+# all), so the summit_webkit packages for x86_64 and for stock Haiku carry
 # this one privately and the engine points its processes at it.
 #
+#   x86_64  the Gallium drivers llvmpipe (HaikuPorts' LLVM 21), softpipe and
+#           zink (HaikuPorts' Vulkan loader; a GPU with a Vulkan driver)
+#   arm64   softpipe only (stock Haiku, AIROS_TARGET=r1beta6): HaikuPorts has
+#           no arm64 LLVM or Vulkan loader. The engine paints without
+#           compositing on softpipe (Summit 2652f5f); WebGL draws on it.
+#           air/OS arm64 has the image's GL stack (deps/build-gl.sh).
+#
 # Results:
-#   $AIROS_ROOT/gl/x86_64/boot/system   libglvnd's headers and libraries, an
+#   $AIROS_ROOT/gl/SDK_NAME/boot/system   libglvnd's headers and libraries, an
 #                                       overlay of the SDK sysroot for the
 #                                       engine build (summit/lib.sh)
-#   $AIROS_ROOT/gl/x86_64-mesa/lib      libglvnd and Mesa, for the package's
+#   $AIROS_ROOT/gl/SDK_NAME-mesa/lib      libglvnd and Mesa, for the package's
 #                                       lib/summit-webkit/mesa/lib
-#   $AIROS_ROOT/gl/x86_64-mesa/haikuports.json   the HaikuPorts packages it
-#                                       was built against (llvm21_libs and
+#   $AIROS_ROOT/gl/SDK_NAME-mesa/haikuports.json   the HaikuPorts packages it
+#                                       was built against (x86_64: llvm21_libs and
 #                                       vulkan_loader are what it needs at run time)
 set -euo pipefail
 umask 002
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
-SDK_NAME=$(sdk_name x86_64)
+GL_ARCH=${1:-x86_64}
+SDK_NAME=$(sdk_name "$GL_ARCH")
+[[ $GL_ARCH == x86_64 || $SDK_NAME != "$GL_ARCH" ]] \
+	|| die "air/OS $GL_ARCH has the image's GL stack (deps/build-gl.sh); this is for x86_64 and stock Haiku"
 if [[ ${AIROS_LOCKED:-} != haiku-$SDK_NAME ]]; then
 	exec env AIROS_LOCKED=haiku-$SDK_NAME flock "$AIROS_LOCKS/haiku-$SDK_NAME.lock" "$0" "$@"
 fi
-export AIROS_ARCH=x86_64
+export AIROS_ARCH=$GL_ARCH
 . "$AIROS_CI/lib/sdk.sh"
 . "$AIROS_CI/lib/fork.sh"
 
@@ -34,27 +45,58 @@ W=$AIROS_WORK/gl-$SDK_NAME
 OUT=$AIROS_ROOT/gl
 mkdir -p "$W"
 cd "$W"
-# Haiku's runtime_loader implements only general-dynamic TLS (no TLSDESC).
-TLS=-mtls-dialect=gnu
+# Haiku's runtime_loader implements only general-dynamic TLS (no TLSDESC) on
+# x86_64; the arm64 GL stack of the images is built with the compiler's
+# default, and so is this one.
+case $ARCH in
+	x86_64) TLS=-mtls-dialect=gnu CPU=x86_64 ;;
+	arm64) TLS= CPU=aarch64 ;;
+esac
+# llvmpipe and zink need HaikuPorts' LLVM and Vulkan loader, which only
+# x86_64 has.
+LLVM=0
+[[ $ARCH != x86_64 ]] || LLVM=1
 
 note "sources"
 fork_checkout mesa-x86_64 "$W/mesa"; MESA_COMMIT=$FORK_COMMIT
 fork_checkout libglvnd "$W/libglvnd"; GLVND_COMMIT=$FORK_COMMIT
 
-note "GL sysroot: the SDK's, HaikuPorts' LLVM 21 and Vulkan"
+note "GL sysroot: the SDK's$( ((LLVM)) && echo ", HaikuPorts' LLVM 21 and Vulkan")"
 GLROOT=$W/sysroot
 system=$GLROOT/boot/system
 rm -rf "$GLROOT"
 mkdir -p "$GLROOT"
 cp -a "$SYSROOT/." "$GLROOT/"
-AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK "$AIROS_CI/deps/haikuports.py" stage --no-deps x86_64 \
-	"$system" llvm21 llvm21_libs vulkan_loader vulkan_loader_devel vulkan_headers > /dev/null
-cp "$system/.haikuports.json" "$W/haikuports.json"
+# Haiku libraries the image lacks (arm64 Haiku: the Game Kit, whose
+# BDirectWindow libglvnd's Haiku GL kit links), from the SDK: to link
+# against; summit_webkit carries them.
+[[ -z ${COMPAT_LIBS:-} ]] || cp "$COMPAT_LIBS"/*.so "$system/develop/lib/"
+if ((LLVM)); then
+	AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK "$AIROS_CI/deps/haikuports.py" stage --no-deps x86_64 \
+		"$system" llvm21 llvm21_libs vulkan_loader vulkan_loader_devel vulkan_headers > /dev/null
+	cp "$system/.haikuports.json" "$W/haikuports.json"
+else
+	echo '{}' > "$W/haikuports.json"
+	# The bootstrap zlib.pc (arm64) names its /packages location, absent here
+	# (as deps/build-gl.sh does).
+	cat > "$system/develop/lib/pkgconfig/zlib.pc" <<'PC'
+prefix=/boot/system
+libdir=${prefix}/develop/lib
+includedir=${prefix}/develop/headers
+Name: zlib
+Description: zlib compression library
+Version: 1.2.13
+Libs: -L${libdir} -lz
+Cflags: -I${includedir}
+PC
+fi
 # absolute links inside the sysroot point into it
 while IFS= read -r -d '' link; do
 	target=$(readlink "$link")
 	[[ $target == /boot/system/* ]] && ln -sfn "$(realpath -m --relative-to="$(dirname "$link")" "$GLROOT$target")" "$link"
 done < <(find "$system" -type l -print0)
+
+if ((LLVM)); then
 
 # llvm-config for the Haiku LLVM, which cannot run here: what Mesa's meson asks.
 llvm_cmake=$system/lib/cmake/llvm/LLVMConfig.cmake
@@ -66,7 +108,7 @@ components=$(sed -n '/^set(LLVM_AVAILABLE_LIBS/,/)/p' "$llvm_cmake" | tr ' ;\n' 
 components+="all all-targets engine native nativecodegen"
 cat > "$W/llvm-config" <<EOF
 #!/bin/sh
-# llvm-config for HaikuPorts' LLVM $llvm_version in $system (made by build-gl-x86_64.sh)
+# llvm-config for HaikuPorts' LLVM $llvm_version in $system (made by build-gl-private.sh)
 out=""
 for arg; do
 	case \$arg in
@@ -95,7 +137,9 @@ echo \$out
 EOF
 chmod 755 "$W/llvm-config"
 "$W/llvm-config" --version --shared-mode
+fi
 
+tls_arg=${TLS:+", '$TLS'"}
 cat > "$W/cross.ini" <<EOF
 [binaries]
 c = '${CROSS}gcc'
@@ -103,12 +147,12 @@ cpp = '${CROSS}g++'
 ar = '${CROSS}ar'
 strip = '${CROSS}strip'
 pkg-config = '/usr/bin/pkg-config'
-llvm-config = '$W/llvm-config'
+$( ((LLVM)) && echo "llvm-config = '$W/llvm-config'")
 
 [host_machine]
 system = 'haiku'
-cpu_family = 'x86_64'
-cpu = 'x86_64'
+cpu_family = '$CPU'
+cpu = '$CPU'
 endian = 'little'
 
 [properties]
@@ -117,8 +161,8 @@ sys_root = '$GLROOT'
 pkg_config_libdir = ['$system/develop/lib/pkgconfig', '$system/lib/pkgconfig']
 
 [built-in options]
-c_args = ['--sysroot=$GLROOT', '$TLS']
-cpp_args = ['--sysroot=$GLROOT', '$TLS']
+c_args = ['--sysroot=$GLROOT'$tls_arg]
+cpp_args = ['--sysroot=$GLROOT'$tls_arg]
 c_link_args = ['--sysroot=$GLROOT', '-specs=$UNWIND_SPECS']
 cpp_link_args = ['--sysroot=$GLROOT', '-specs=$UNWIND_SPECS']
 EOF
@@ -150,7 +194,12 @@ for name in libGL.so libEGL.so libOpenGL.so libGLESv2.so libGLdispatch.so; do
 	ln -sfn "../../lib/$name" "$system/develop/lib/$name"
 done
 
-note "Mesa: llvmpipe, softpipe, zink"
+if ((LLVM)); then
+	drivers=softpipe,llvmpipe,zink llvm=(-Dllvm=enabled -Dshared-llvm=enabled)
+else
+	drivers=softpipe llvm=(-Dllvm=disabled)
+fi
+note "Mesa: ${drivers//,/, }"
 # The options of Summit's tools/mesa-vm/guest-build.sh, with zink.
 B=$W/mesa-build
 key=$(printf '%s\n' "$MESA_COMMIT" "$GLVND_COMMIT" | cat - "$W/cross.ini" "$W/haikuports.json" | sha256sum | cut -c1-16)
@@ -160,8 +209,8 @@ if [[ ! -f $B/build.ninja || $(cat "$B.key" 2>/dev/null) != "$key" ]]; then
 		--libdir=lib --buildtype=release --wrap-mode=nofallback \
 		-Dplatforms=haiku -Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dgbm=disabled \
 		-Dopengl=true -Dgles1=disabled -Dgles2=enabled \
-		-Dgallium-drivers=softpipe,llvmpipe,zink '-Dvulkan-drivers=[]' \
-		-Dgallium-va=disabled -Dgallium-rusticl=false -Dllvm=enabled -Dshared-llvm=enabled \
+		-Dgallium-drivers=$drivers '-Dvulkan-drivers=[]' \
+		-Dgallium-va=disabled -Dgallium-rusticl=false "${llvm[@]}" \
 		-Dshader-cache=enabled -Dxmlconfig=disabled -Dexpat=disabled -Dzstd=disabled -Dzlib=enabled \
 		-Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dspirv-tools=disabled \
 		-Dbuild-tests=false '-Dtools=[]' > "$B.configure.log" \
@@ -173,9 +222,9 @@ cross ninja -C "$B" -j"$JOBS" > "$B.build.log" \
 rm -rf "$W/mesa-install"
 DESTDIR=$W/mesa-install cross meson install -C "$B" --no-rebuild > /dev/null
 mesa=$W/mesa-install/boot/system
-# Haiku's loader cannot do TLS descriptors or the initial-exec model in
-# libraries it loads late.
-if ${CROSS}readelf -rW "$mesa"/lib/lib*.so* "$glvnd"/lib/lib*.so* 2>/dev/null \
+# Haiku's x86_64 loader cannot do TLS descriptors or the initial-exec model
+# in libraries it loads late.
+if [[ $ARCH == x86_64 ]] && ${CROSS}readelf -rW "$mesa"/lib/lib*.so* "$glvnd"/lib/lib*.so* 2>/dev/null \
 		| grep -qE 'TLSDESC|R_X86_64_TPOFF'; then
 	die "unsupported TLS relocations in the GL libraries"
 fi
@@ -205,4 +254,4 @@ printf 'mesa %s\nlibglvnd %s\nhaiku %s\n' "$MESA_COMMIT" "$GLVND_COMMIT" "$HAIKU
 mkdir -p "$OUT/$SDK_NAME-mesa"
 rsync -rlc --chmod=g+rwX --delete "$private/" "$OUT/$SDK_NAME-mesa/"
 ls "$OUT/$SDK_NAME-mesa/lib"
-echo "x86_64 GL stack built from mesa ${MESA_COMMIT:0:12}, libglvnd ${GLVND_COMMIT:0:12} (LLVM $llvm_version)"
+echo "$SDK_NAME GL stack built from mesa ${MESA_COMMIT:0:12}, libglvnd ${GLVND_COMMIT:0:12} ($drivers${llvm_version:+; LLVM $llvm_version})"

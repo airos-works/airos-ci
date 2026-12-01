@@ -14,10 +14,11 @@
 #   4. the engine, as the summit_webkit package installs it, into DEPS, so
 #      Natter's builds link it for Slack web sign-in
 #
-# With AIROS_TARGET=r1beta6 the same, for a stock Haiku R1/beta6 installation:
-# against that release's SDK (sdk/build-release-sdk.sh), in trees of its own,
-# and the packages go to $AIROS_DATA/packages-r1beta6/ARCH, not to the air/OS
-# pool (step 4 is left out).
+# With AIROS_TARGET=r1beta6 the same, for a stock Haiku R1/beta6 installation
+# (arm64: a stock arm64 nightly, Haiku having no arm64 release): against that
+# release's SDK (sdk/build-release-sdk.sh), in trees of its own, and the
+# packages go to $AIROS_DATA/packages-r1beta6/ARCH, not to the air/OS pool
+# (step 4 is left out).
 #
 # Writes the package paths to $OUT_LIST (default $RUNNER_TEMP/packages.txt).
 set -euo pipefail
@@ -39,7 +40,7 @@ mkdir -p "$JOBTMP"
 # (summit/sync-sdk.sh, from summit_sdk).
 if [[ $SDK_NAME != "$ARCH" && -z ${AIROS_SDK_FROM:-} ]]; then
 	[[ -f $AIROS_SDK/$SDK_NAME/env.sh ]] || "$AIROS_CI/sdk/build-release-sdk.sh" "$ARCH" "$AIROS_TARGET"
-	[[ -d $AIROS_ROOT/gl/$SDK_NAME-mesa/lib ]] || "$AIROS_CI/deps/build-gl-x86_64.sh"
+	[[ -d $AIROS_ROOT/gl/$SDK_NAME-mesa/lib ]] || "$AIROS_CI/deps/build-gl-private.sh" "$ARCH"
 fi
 "$AIROS_CI/summit/build-deps.sh" "$ARCH"
 "$AIROS_CI/summit/build-engine.sh" "$ARCH" "$SUMMIT_DIR"

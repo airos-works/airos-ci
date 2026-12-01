@@ -85,6 +85,12 @@ APPBUILD=${APPBUILD:-$AIROS_WORK/appbuild-$SDK_NAME}
 # deps/stage-deps.sh from the air/OS package pool (arm64: built from the
 # airos-works forks; x86_64: HaikuPorts packages plus the forks HaikuPorts lacks).
 EXTRA_DEPS=${EXTRA_DEPS:-$DEPS}
+# A Haiku release without HaikuPorts (arm64 Haiku, a minimum image) has no
+# curl, OpenSSL, Scintilla, Lexilla or Game Kit to link: Summit's prefix
+# (summit/build-deps.sh) has them, and the engine package carries them.
+if [[ -z ${TLS_DEPS:-} && $SDK_NAME != "$ARCH" && ! -e $SYSROOT/boot/system/develop/lib/libcurl.so ]]; then
+	TLS_DEPS=$AIROS_ROOT/summit/$SDK_NAME/deps
+fi
 TLS_DEPS=${TLS_DEPS:-$DEPS}
 SUMMIT_ENGINE=${SUMMIT_ENGINE:-$DEPS/lib/summit-webkit}
 SUMMIT_WEBKIT_HEADERS=${SUMMIT_WEBKIT_HEADERS:-$DEPS/develop/headers/summit-webkit}
@@ -145,7 +151,7 @@ setup_dependency_farm() {
 	# dev symlink name : soname pattern (first match in lib/ or develop/lib/)
 	for lib in curl:libcurl.so.4 ssl:libssl.so.3 crypto:libcrypto.so.3 tag:libtag.so.2 \
 			sqlite3:libsqlite3.so.0 pcre2-8:libpcre2-8.so.0 scintilla:libscintilla.so \
-			lexilla:liblexilla.so avformat:libavformat.so.60 avcodec:libavcodec.so.60 \
+			lexilla:liblexilla.so game:libgame.so avformat:libavformat.so.60 avcodec:libavcodec.so.60 \
 			avfilter:libavfilter.so.9 avutil:libavutil.so.58 swscale:libswscale.so.7 \
 			swresample:libswresample.so.4 lzo2:liblzo2.so.2 lz4:liblz4.so.1; do
 		found=""
@@ -963,18 +969,20 @@ INFO"' _ "$work/PackageInfo.template" > "$work/Natter.PackageInfo"
 #   summit_webkitlegacy
 #                  HaikuWebKit's BWebView API (WebPositive's) on the engine, in
 #                  place of HaikuPorts' haikuwebkit (below)
-# With AIROS_TARGET=r1beta6 (lib/sdk.sh: SDK_NAME x86_64-r1beta6) both are for
-# a stock Haiku R1/beta6 installation instead: built against that release,
-# the browser without what only air/OS's app_server takes (SUMMIT_AIROS=0),
+# With AIROS_TARGET=r1beta6 (lib/sdk.sh: SDK_NAME x86_64-r1beta6, arm64-r1beta6)
+# both are for a stock Haiku installation instead (x86_64: R1/beta6; arm64: a
+# nightly, Haiku having no arm64 release): built against that release, the
+# browser without what only air/OS's app_server takes (SUMMIT_AIROS=0),
 # requiring what HaikuPorts has to add to the release, and without making
-# Summit the default browser at installation.
+# Summit the default browser at installation. arm64 Haiku has no HaikuPorts
+# and is a minimum image: the engine package carries everything else.
 SUMMIT_ENGINE_BUILD=${SUMMIT_ENGINE_BUILD:-$AIROS_BUILD/webkit-$SDK_NAME}
 SUMMIT_LIBS=${SUMMIT_LIBS:-$AIROS_ROOT/summit/$SDK_NAME/deps}
 SUMMIT_WEBKIT_SRC=${SUMMIT_WEBKIT_SRC:-$AIROS_SRC/webkit-$SDK_NAME/Source/WebKit}
 # What the image's GL stack provides (deps/build-gl.sh), as Haiku's own
-# libraries are: not bundled. x86_64 has no system EGL: the package carries
-# a private Mesa (deps/build-gl-x86_64.sh) in mesa/, which the engine points
-# its processes at.
+# libraries are: not bundled. x86_64 and stock Haiku have no system EGL: the
+# package carries a private Mesa (deps/build-gl-private.sh) in mesa/, which
+# the engine points its processes at.
 GL_SYSTEM=$AIROS_ROOT/gl/$SDK_NAME/boot/system
 SUMMIT_MESA=$AIROS_ROOT/gl/$SDK_NAME-mesa
 # x86_64: the image's libraries the engine links rather than carries
@@ -982,7 +990,10 @@ SUMMIT_MESA=$AIROS_ROOT/gl/$SDK_NAME-mesa
 # become the engine's requirements.
 if [[ $ARCH != x86_64 ]]; then
 	SUMMIT_SYSLIBS=
+	# a release's own libraries that the engine links (arm64 Haiku: zlib
+	# and gcc_syslibs) become requirements as well
 	SUMMIT_SYSLIBS_PACKAGES=
+	[[ $SDK_NAME == "$ARCH" ]] || SUMMIT_SYSLIBS_PACKAGES=$HAIKU_PACKAGES
 elif [[ $SDK_NAME == "$ARCH" ]]; then
 	SUMMIT_SYSLIBS=$AIROS_ROOT/summit/$SDK_NAME/system/boot/system
 	SUMMIT_SYSLIBS_PACKAGES=$SUMMIT_SYSLIBS/packages
@@ -1009,10 +1020,17 @@ if [[ $SDK_NAME == "$ARCH" ]]; then
 		SUMMIT_HAIKU_REQUIRES="haiku >= r1~beta6"
 	fi
 else
-	SUMMIT_FOR="Haiku R1/beta6"
+	# "Haiku R1/beta6", "Haiku hrev60523" (sdk/build-release-sdk.sh)
+	SUMMIT_FOR=${HAIKU_TARGET_NAME:-Haiku R1/beta6}
 	# the release it was built against, or anything later
 	SUMMIT_HAIKU_REQUIRES="haiku >= $HAIKU_REVISION"
 fi
+# Haiku libraries the release's image lacks (COMPAT_LIBS, the SDK's: arm64
+# Haiku's Media Kit and Game Kit) go into the engine's lib/compat, which
+# every rpath names after /boot/system/lib: a Haiku that has them uses its
+# own, which talk to its media_server.
+SUMMIT_COMPAT_RPATH=""
+[[ -z ${COMPAT_LIBS:-} ]] || SUMMIT_COMPAT_RPATH=":/boot/system/lib:$ENGINE_DIR/lib/compat"
 # Raise to replace a package built from the same Summit commit.
 SUMMIT_REVISION=${SUMMIT_REVISION:-1}
 PATCHELF=${PATCHELF:-patchelf}
@@ -1064,6 +1082,7 @@ build_summit_webkit() {
 	# The processes find the engine's libraries, and on x86_64 the private EGL.
 	local process_rpath='$ORIGIN/lib'
 	[[ ! -d $SUMMIT_MESA/lib ]] || process_rpath='$ORIGIN/lib:$ORIGIN/mesa/lib'
+	[[ -z $SUMMIT_COMPAT_RPATH ]] || process_rpath+=':/boot/system/lib:$ORIGIN/lib/compat'
 	for name in WebProcess NetworkProcess; do
 		cp "$SUMMIT_ENGINE_BUILD/bin/$name" "$STAGE/$engine/$name"
 		chmod 755 "$STAGE/$engine/$name"
@@ -1079,7 +1098,8 @@ build_summit_webkit() {
 		chmod 755 "$STAGE/$engine/WebKitWebDriver"
 		keep_symbols "$STAGE/$engine/WebKitWebDriver" "$engine/WebKitWebDriver"
 		"$STRIP" --strip-debug "$STAGE/$engine/WebKitWebDriver"
-		set_rpath "$STAGE/$engine/WebKitWebDriver" '$ORIGIN/lib'
+		set_rpath "$STAGE/$engine/WebKitWebDriver" \
+			"\$ORIGIN/lib${SUMMIT_COMPAT_RPATH:+:/boot/system/lib:\$ORIGIN/lib/compat}"
 		mkdir -p "$STAGE/bin"
 		ln -sfn "../$engine/WebKitWebDriver" "$STAGE/bin/summitdriver"
 	fi
@@ -1110,6 +1130,33 @@ build_summit_webkit() {
 	# The engine's libraries find each other, and on x86_64 the private EGL.
 	local lib_rpath='$ORIGIN'
 	[[ ! -d $SUMMIT_MESA/lib ]] || lib_rpath='$ORIGIN:$ORIGIN/../mesa/lib'
+	[[ -z $SUMMIT_COMPAT_RPATH ]] || lib_rpath+=':/boot/system/lib:$ORIGIN/compat'
+	# carry_library SONAME SOURCE: into lib/ (a COMPAT_LIBS one into
+	# lib/compat, finding its fellows the system's first), stripped, with
+	# its rpath; its own dependencies follow.
+	carry_library() {
+		local dir=lib rpath=$lib_rpath
+		if [[ -n ${COMPAT_LIBS:-} && -e $COMPAT_LIBS/$1 ]]; then
+			dir=lib/compat rpath='/boot/system/lib:$ORIGIN'
+		fi
+		mkdir -p "$STAGE/$engine/$dir"
+		cp "$(readlink -f "$2")" "$STAGE/$engine/$dir/$1"
+		chmod 644 "$STAGE/$engine/$dir/$1"
+		keep_symbols "$STAGE/$engine/$dir/$1" "$engine/$dir/$1"
+		"$STRIP" --strip-unneeded "$STAGE/$engine/$dir/$1"
+		set_rpath "$STAGE/$engine/$dir/$1" "$rpath"
+		pending+=("$engine/$dir/$1")
+	}
+	# A release without HaikuPorts (arm64 Haiku): the browser's Scintilla
+	# and Lexilla (the developer tools' text views) come with the engine,
+	# beside its curl and OpenSSL, where the browser's rpath looks.
+	if [[ $SDK_NAME != "$ARCH" && ! -e $SYSROOT/boot/system/develop/lib/libscintilla.so ]]; then
+		for name in libscintilla.so liblexilla.so; do
+			[[ -e $SUMMIT_LIBS/lib/$name ]] || die "summit_webkit: no $name in $SUMMIT_LIBS (summit/build-deps.sh)"
+			seen[$name]=1
+			carry_library "$name" "$SUMMIT_LIBS/lib/$name"
+		done
+	fi
 	while [[ ${#pending[@]} -gt 0 ]]; do
 		item=${pending[-1]}
 		unset 'pending[-1]'
@@ -1149,12 +1196,7 @@ build_summit_webkit() {
 				esac
 				die "summit_webkit: no $needed"
 			fi
-			cp "$(readlink -f "$source")" "$STAGE/$engine/lib/$needed"
-			chmod 644 "$STAGE/$engine/lib/$needed"
-			keep_symbols "$STAGE/$engine/lib/$needed" "$engine/lib/$needed"
-			"$STRIP" --strip-unneeded "$STAGE/$engine/lib/$needed"
-			set_rpath "$STAGE/$engine/lib/$needed" "$lib_rpath"
-			pending+=("$engine/lib/$needed")
+			carry_library "$needed" "$source"
 		done
 	done
 	# The private Mesa (x86_64), with the vendor file the engine passes to
@@ -1163,14 +1205,17 @@ build_summit_webkit() {
 	if [[ -d $SUMMIT_MESA/lib ]]; then
 		mkdir -p "$STAGE/$engine/mesa/lib" "$STAGE/$engine/mesa/egl_vendor.d"
 		cp -a "$SUMMIT_MESA/lib/." "$STAGE/$engine/mesa/lib/"
-		local lib
+		local lib mesa_rpath='$ORIGIN'
+		# libglvnd's GL kit links the Game Kit (arm64 Haiku: lib/compat)
+		[[ -z $SUMMIT_COMPAT_RPATH ]] || mesa_rpath+=':/boot/system/lib:$ORIGIN/../../lib/compat'
 		for lib in "$STAGE/$engine"/mesa/lib/*.so*; do
-			[[ -L $lib ]] || set_rpath "$lib" '$ORIGIN'
+			[[ -L $lib ]] || set_rpath "$lib" "$mesa_rpath"
 		done
 		printf '{\n    "file_format_version" : "1.0.0",\n    "ICD" : {\n        "library_path" : "/boot/system/%s/mesa/lib/libEGL_mesa.so.0"\n    }\n}\n' \
 			"$engine" > "$STAGE/$engine/mesa/egl_vendor.d/50_mesa.json"
 		cp "$SUMMIT_MESA/gl-sources.txt" "$SUMMIT_MESA/haikuports.json" "$work/" 2>/dev/null || true
-		mesa_requires=$'\tlib:libllvm >= 21\n\tlib:libvulkan >= 1'
+		# llvmpipe and zink (x86_64); arm64's is softpipe alone
+		[[ $ARCH != x86_64 ]] || mesa_requires=$'\tlib:libllvm >= 21\n\tlib:libvulkan >= 1'
 	fi
 	# x86_64: the libraries the engine links from the image (or the release),
 	# at the image's versions.
@@ -1180,18 +1225,23 @@ build_summit_webkit() {
 	local codec_requires=""
 	[[ $ARCH != x86_64 ]] || codec_requires=$'\tlib:libopenh264 >= 2\n'
 	local system_requires=""
-	if [[ -n $SUMMIT_SYSLIBS ]]; then
+	if [[ -n $SUMMIT_SYSLIBS_PACKAGES ]]; then
 		system_requires=$(python3 "$AIROS_CI/apps/release-requires.py" "$TOOLS/package/package" \
 			"$SUMMIT_SYSLIBS_PACKAGES" --skip "$STAGE/$engine/lib" --skip "$STAGE/$engine/mesa/lib" \
+			--skip "$STAGE/$engine/lib/compat" \
 			"$STAGE/$engine/WebProcess" "$STAGE/$engine/NetworkProcess" \
 			$(find "$STAGE/$engine/lib" "$STAGE/$engine/mesa/lib" -name '*.so*' -type f 2>/dev/null) \
 			| sed 's/^/\t/')
 	fi
-	# Fontconfig's configuration, where the engine's Fontconfig looks for it.
-	if [[ -d $SUMMIT_LIBS/etc/fonts ]]; then
+	# Fontconfig's configuration, where the engine's Fontconfig looks for it,
+	# and on a release without CA certificates (arm64 Haiku) the bundle the
+	# engine's curl defaults to (summit/build-deps.sh r_cacert).
+	local etc
+	for etc in fonts ssl; do
+		[[ -d $SUMMIT_LIBS/etc/$etc ]] || continue
 		mkdir -p "$STAGE/$engine/etc"
-		cp -RL "$SUMMIT_LIBS/etc/fonts" "$STAGE/$engine/etc/"
-	fi
+		cp -RL "$SUMMIT_LIBS/etc/$etc" "$STAGE/$engine/etc/"
+	done
 	[[ ! -e $STAGE/$engine/lib/libsummitspeech.so ]] \
 		|| set_rpath "$STAGE/$engine/lib/libsummitspeech.so" "$lib_rpath"
 	# libWebKit.so for programs that link the engine (Natter, Summit, Aurora)
@@ -1339,7 +1389,7 @@ PY
 		-L"$SUMMIT_ENGINE_BUILD/lib" -L"$FARM/lib" \
 		-Wl,-rpath-link,"$SUMMIT_ENGINE_BUILD/lib" -Wl,-rpath-link,"$SUMMIT_LIBS/lib" \
 		-Wl,-rpath-link,"$TLS_DEPS/lib" -Wl,-rpath-link,"$GL_SYSTEM/lib" \
-		-Wl,-rpath-link,"$SYSROOT/boot/system/lib" -Wl,-rpath,"$ENGINE_DIR/lib" \
+		-Wl,-rpath-link,"$SYSROOT/boot/system/lib" -Wl,-rpath,"$ENGINE_DIR/lib$SUMMIT_COMPAT_RPATH" \
 		-lWebKit -lJavaScriptCore -lbe -lstdc++ -lroot -lnetwork -lcrypto -lbnetapi \
 		-ltranslation -ltracker -lgame -lscintilla -llexilla -lcurl -lcolumnlistview \
 		-Wl,--hash-style=both -Wl,--build-id=sha1 -o "$BUILDDIR/Summit"

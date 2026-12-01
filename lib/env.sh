@@ -79,12 +79,14 @@ haiku_triplet() {
 # against the SDK of sdk/build-sdk.sh; a Haiku release ("r1beta6") builds for
 # a stock installation of that release (and later Haiku) against the SDK of
 # sdk/build-release-sdk.sh. Its packages never go into the air/OS pool.
-# sdk_name ARCH: the name of that SDK under $AIROS_SDK (x86_64, x86_64-r1beta6),
-# which also names the target's build trees.
+# Haiku has no arm64 release: arm64's "r1beta6" is a pinned nightly of
+# Haiku's master, whose packages are versioned r1~beta6_hrevN as well.
+# sdk_name ARCH: the name of that SDK under $AIROS_SDK (x86_64, x86_64-r1beta6,
+# arm64-r1beta6), which also names the target's build trees.
 sdk_name() {
 	case ${AIROS_TARGET:-airos} in
 		airos) echo "$1" ;;
-		r1beta6) [[ $1 == x86_64 ]] || die "Haiku ${AIROS_TARGET} is released for x86_64 only"
+		r1beta6) [[ $1 == x86_64 || $1 == arm64 ]] || die "no Haiku ${AIROS_TARGET} SDK for $1"
 			echo "$1-$AIROS_TARGET" ;;
 		*) die "unknown AIROS_TARGET ${AIROS_TARGET} (airos or a Haiku release: r1beta6)" ;;
 	esac

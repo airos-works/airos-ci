@@ -13,7 +13,7 @@ on a server of its own, **airos-summit**
 | Images | `airos-works/haiku` `.github/workflows/airos-images.yml` | pushes to `master`, nightly, by hand | `airos-x86_64.iso` (X399 and other PCs; EFI and BIOS), `airos-arm64.iso` (ROCK 5 ITX and other UEFI arm64 boards), `airos-rpi4.img` (Raspberry Pi 4 and 5 SD card for Balena Etcher, one image for both; boots with no install), `airos-cubie.img` (Radxa Cubie A7S SD card), and, built and smoke-tested but not published, `airos-riscv64.img` ([below](#the-risc-v-image)) |
 | Applications | each app repository's `.github/workflows/airos.yml` → [`app.yml`](.github/workflows/app.yml) | pushes to `main` | x86_64 and arm64 packages of Amp, airTime, Kiri, Clipper, MSGA, airShot, AirTop, Burrow, Natter, Turbo Chook, Snap, WordCraft, Proton VPN, Proton Mail Bridge, Aurora and Code - OSS; every app builds from its `main` branch (Code - OSS from `haiku`, MSGA from `airos`); a rolling `latest` release and the "Latest builds" section of each README |
 | Office, Media, Bridge and Mail | each image build → [`build-pinned.sh`](apps/build-pinned.sh) | source pins and image SDK | Clipper, MSGA, WordCraft, GridCraft, DeckCraft and PdfCraft (Office), PhotoCraft, LightCraft, VectorCraft, EffectCraft and FilmCraft (Media), Proton Mail Bridge and Mail for x86_64 and ARM64; with verified Deskbar menu links |
-| Summit | `airos-works/summit` `.github/workflows/airos.yml` → [`summit.yml`](.github/workflows/summit.yml) | pushes to `main`, nightly at 13:17 UTC (two hours before the images) | `summit_webkit` (the WebKit engine), `summit` (the browser) and `summit_webkitlegacy` (HaikuWebKit's BWebView API on the engine); with `haiku-releases`, the first two for stock Haiku R1/beta6 ([below](#builds-for-stock-haiku)) |
+| Summit | `airos-works/summit` `.github/workflows/airos.yml` → [`summit.yml`](.github/workflows/summit.yml) | pushes to `main`, nightly at 13:17 UTC (two hours before the images) | `summit_webkit` (the WebKit engine), `summit` (the browser) and `summit_webkitlegacy` (HaikuWebKit's BWebView API on the engine); with `haiku-releases`, the first two for stock Haiku R1/beta6 (x86_64) and a stock arm64 nightly ([below](#builds-for-stock-haiku)) |
 | SDKs and dependencies | this repository, [`sdk-deps.yml`](.github/workflows/sdk-deps.yml) | changes to `sdk/`, `deps/`, `lib/` or the fork pins, by hand | cross SDKs, third-party libraries, firmware, the GL stacks |
 
 The applications and Summit go into the **package pool**
@@ -34,19 +34,25 @@ still builds its packages into the pool, but no image takes them since
 release, `r1beta6`, for a stock installation of that release without any
 air/OS change. Summit is built for both. For a release:
 
-- the SDK is `sdk/build-release-sdk.sh x86_64 r1beta6`
-  (`/data1/airos/sdk/x86_64-r1beta6`). Its sysroot is the release itself:
+- the SDK is `sdk/build-release-sdk.sh ARCH r1beta6`
+  (`/data1/airos/sdk/ARCH-r1beta6`). Its sysroot is the release itself:
   every package of its ISO (checked against the published SHA-256), its
   `haiku_devel`, the private headers of its commit, and HaikuPorts devel
   packages. Only the compiler (the same GCC 13.3 as the release's
   `gcc_syslibs`) and the host tools are the air/OS SDK's;
 - every tree is the target's own, named after the SDK: `summit/x86_64-r1beta6`,
   `webkit-x86_64-r1beta6`, `gl/x86_64-r1beta6`, `appbuild-x86_64-r1beta6`;
-- packages go to `/data2/airos/packages-r1beta6/x86_64`, which no image
+- packages go to `/data2/airos/packages-r1beta6/ARCH`, which no image
   reads, and are published as the rolling `latest-haiku` release and the
   README's "Latest Haiku builds" section (`apps/publish.sh`).
 
-Haiku has no arm64 release, so the release targets are x86_64 only.
+Haiku has no arm64 release. arm64's `r1beta6` SDK is the arm64 nightly
+image of a pinned revision of Haiku's `master` (hrev60523), whose packages
+are versioned `r1~beta6_hrevN` like the release's, and there is no
+HaikuPorts repository for arm64: the sysroot has only the image's packages
+(Haiku and its bootstrap packages) and their devel parts, so Summit's arm64
+engine for stock Haiku carries every library it needs that the image lacks
+(OpenSSL, curl, Fontconfig, Scintilla, a softpipe Mesa, ...).
 
 ## What the images contain
 
@@ -412,11 +418,11 @@ and `images/smoke-test.sh` record each build in `/data2/airos/builds`
 |---|---|
 | `lib/` | `env.sh` (server layout, locks), `sdk.sh` (cross SDK environment), `fork.sh` (check out a fork at its pinned commit) |
 | `sdk/build-sdk.sh ARCH [REF]` | builds Haiku at REF: `haiku.hpkg`, `haiku_devel.hpkg`, the host tools, a sysroot. Writes `/data1/airos/sdk/ARCH` |
-| `sdk/build-release-sdk.sh ARCH RELEASE` | the SDK of a stock Haiku release (`x86_64 r1beta6`) from the release's own packages. Writes `/data1/airos/sdk/ARCH-RELEASE` |
+| `sdk/build-release-sdk.sh ARCH RELEASE` | the SDK of a stock Haiku release (`x86_64 r1beta6`; `arm64 r1beta6`: a pinned arm64 nightly) from the release's own packages. Writes `/data1/airos/sdk/ARCH-RELEASE` |
 | `deps/build-deps.sh ARCH` | arm64: the app libraries from the forks (`deps/recipes/`) as `airos_*` packages, and libpng, FreeType and the translators' picture libraries as HaikuPorts' `libpng16`, `freetype`, `libjpeg_turbo`, ... and their `_devel` packages (also run by each arm64 image build). x86_64: HaikuPorts packages (`deps/haikuports.py`) |
 | `deps/build-firmware.sh` | firmware packages and image inputs, checked against pinned hashes |
 | `deps/build-gl.sh` | arm64 GL: Mesa Panfrost (ROCK 5), V3D and V3DV (Pi), libglvnd, GLU, GLTeapot, GLInfo and Terminal's OpenGL renderer (`system/non-packaged/add-ons/Terminal`; Haiku builds it only with its mesa build feature, which arm64 lacks); run by every ROCK 5 and Pi image build |
-| `deps/build-gl-x86_64.sh` | x86_64 GL for Summit's engine: libglvnd and Mesa (llvmpipe, softpipe, zink); with `AIROS_TARGET=r1beta6`, against that release |
+| `deps/build-gl-private.sh [ARCH]` | the private GL stack of Summit's engine where the system has no EGL: libglvnd and Mesa, x86_64 with llvmpipe, softpipe and zink; with `AIROS_TARGET=r1beta6`, against that release (arm64: softpipe only) |
 | `deps/build-nvidia.sh` | x86_64 NVIDIA: `nvidia_rm`, `nvidia_rm_modeset`, the accelerant, the NVDEC media add-on |
 | `deps/build-amdgpu.sh` | x86_64 AMD: the `amdgpu_drm` and `amdgpu_firmwares` packages, the `amduvd` media add-on, the image's AMD user land |
 | `deps/build-amdgpu-userland.sh` | x86_64 AMD GPU user land: libdrm, libva, libglvnd, Mesa (radeonsi, RADV, VA-API), static FFmpeg for `amduvd` |

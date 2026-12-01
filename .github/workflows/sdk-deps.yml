@@ -1,5 +1,6 @@
 # Cross SDKs (Haiku built from airos-works/haiku master; and stock Haiku
-# R1/beta6, assembled from the release, for Summit's Haiku build), third-party
+# R1/beta6, assembled from the release, for Summit's Haiku build; arm64 from a
+# pinned arm64 nightly, Haiku having no arm64 release), third-party
 # dependencies (arm64: built from the airos-works forks; x86_64: HaikuPorts),
 # image firmware and the GL stacks (Mesa and libglvnd from the forks) on the
 # air/OS build server. Runs when the build scripts, recipes or fork pins
@@ -42,6 +43,9 @@ jobs:
           echo "::group::SDK x86_64 for stock Haiku R1/beta6"
           sdk/build-release-sdk.sh x86_64 r1beta6
           echo "::endgroup::"
+          echo "::group::SDK arm64 for stock Haiku (the hrev60523 nightly)"
+          sdk/build-release-sdk.sh arm64 r1beta6
+          echo "::endgroup::"
 
       - name: Dependencies
         env:
@@ -62,10 +66,13 @@ jobs:
           deps/build-gl.sh
           echo "::endgroup::"
           echo "::group::x86_64 (Summit's private Mesa)"
-          deps/build-gl-x86_64.sh
+          deps/build-gl-private.sh x86_64
           echo "::endgroup::"
           echo "::group::x86_64 for Haiku R1/beta6 (the private Mesa of Summit's Haiku build)"
-          AIROS_TARGET=r1beta6 deps/build-gl-x86_64.sh
+          AIROS_TARGET=r1beta6 deps/build-gl-private.sh x86_64
+          echo "::endgroup::"
+          echo "::group::arm64 for stock Haiku (the private softpipe Mesa of Summit's Haiku build)"
+          AIROS_TARGET=r1beta6 deps/build-gl-private.sh arm64
           echo "::endgroup::"
           echo "::group::x86_64 NVIDIA (nvidia_rm, accelerant, NVDEC)"
           deps/build-nvidia.sh

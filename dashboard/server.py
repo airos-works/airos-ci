@@ -220,7 +220,7 @@ def describe_job(argv, pid):
     elif "/dashboard/" in command:
         where = "the dashboard"
     names = {"build-app-packages.sh": "app packages", "build-sdk.sh": "SDK", "build-deps.sh": "dependencies",
-             "build-image.sh": "image", "build-gl.sh": "arm64 GL stack", "build-gl-x86_64.sh": "x86_64 GL stack",
+             "build-image.sh": "image", "build-gl.sh": "arm64 GL stack", "build-gl-private.sh": "Summit's private GL stack",
              "build-nvidia.sh": "NVIDIA driver", "build-nvk.sh": "NVK", "build-zink.sh": "Zink",
              "build-firmware.sh": "firmware", "build-summit.sh": "Summit", "ci-build-app.sh": "app packages"}
     what = names.get(script, script)

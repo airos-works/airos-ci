@@ -34,13 +34,21 @@ if [[ $TARGET == airos ]]; then
 	SDK_TEXT="Haiku SDK: x86_64 $revision_x86, arm64 $revision_arm."
 	INSTALL_TEXT='Install on air/OS or Haiku with `pkgman install <file>`, or copy the file into `/boot/system/packages`.'
 else
-	release=$(sdk_name x86_64)
 	TAG=latest-haiku
 	SECTION=haiku-builds
 	TITLE="Latest Haiku ${TARGET/r1beta/R1\/beta} build ($short)"
 	COMMIT_TEXT="latest Haiku ${TARGET/r1beta/R1\/beta} builds"
-	SDK_TEXT="Haiku SDK: the ${TARGET/r1beta/R1\/beta} release ($(cat "$AIROS_SDK/$release/revision" 2>/dev/null || echo unknown)), not air/OS."
-	INSTALL_TEXT='For a stock Haiku installation, not air/OS. Install the packages together with `pkgman install ./<file>...`, which also installs what they need from HaikuPorts.'
+	# Per architecture among the packages: what its SDK is for (x86_64: the
+	# release; arm64: a nightly, Haiku having no arm64 release).
+	sdks=()
+	for arch in x86_64 arm64; do
+		printf '%s\n' "$@" | grep -q -- "-$arch\.hpkg$" || continue
+		sdk=$AIROS_SDK/$(sdk_name "$arch")
+		name=$(sed -n 's/^HAIKU_TARGET_NAME="\(.*\)"$/\1/p' "$sdk/env.sh" 2>/dev/null)
+		sdks+=("$arch ${name:-the ${TARGET/r1beta/R1\/beta} release} ($(cat "$sdk/revision" 2>/dev/null || echo unknown))")
+	done
+	SDK_TEXT="Haiku SDK: $(IFS=';'; echo "${sdks[*]}" | sed 's/;/; /g'), not air/OS."
+	INSTALL_TEXT='For a stock Haiku installation, not air/OS. Install the packages together with `pkgman install ./<file>...`, which also installs what they need from HaikuPorts (on x86_64; the arm64 packages need nothing more).'
 fi
 
 note "release $TAG -> $short"

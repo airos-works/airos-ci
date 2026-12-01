@@ -2,7 +2,11 @@
 # build-release-sdk.sh ARCH RELEASE
 #
 # A cross SDK for a stock Haiku release (not air/OS), for programs that must
-# run on a plain Haiku installation, such as Summit's Haiku build:
+# run on a plain Haiku installation, such as Summit's Haiku build. Haiku has
+# no arm64 release: arm64's r1beta6 is the arm64 nightly image of a pinned
+# revision of Haiku's master (versioned r1~beta6_hrevN, as the release's
+# packages are), and there is no HaikuPorts repository for arm64 either, so
+# that SDK has only the image's packages and their devel parts.
 #
 #   $AIROS_SDK/ARCH-RELEASE/env.sh    as sdk/build-sdk.sh writes it (source it,
 #                                     or set AIROS_SDK_NAME=ARCH-RELEASE)
@@ -32,37 +36,77 @@
 # catches a symbol the release lacks. Scintilla and Lexilla, which the image
 # lacks, are added whole; packages that link them have to require them.
 #
-# The image's packages come from the release's ISO, checked against its
-# published SHA-256, haiku_devel from the release's build in the Haiku
-# repository, checked against that repository's checksum.
+# The image's packages come from the release's ISO (arm64: the nightly's
+# image), checked against its published SHA-256, haiku_devel from the
+# release's build in the Haiku repository, checked against that repository's
+# checksum.
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-ARCH=${1:?usage: build-release-sdk.sh x86_64 r1beta6}
-RELEASE=${2:?usage: build-release-sdk.sh x86_64 r1beta6}
+ARCH=${1:?usage: build-release-sdk.sh x86_64|arm64 r1beta6}
+RELEASE=${2:?usage: build-release-sdk.sh x86_64|arm64 r1beta6}
 NAME=$ARCH-$RELEASE
+# ARCHIVE: the download (checked against ARCHIVE_SHA256), IMAGE: the disk
+# image in it (the same file for an ISO), REPO_BRANCH: the branch of the Haiku
+# repository whose build VERSION has the image's haiku_devel. TARGET_NAME is
+# what the programs say they are built for. HAIKUPORTS: devel packages for
+# libraries the image has (the ones Summit's engine and browser use), and two
+# libraries it lacks. BOOTSTRAP: devel packages of the image's bootstrap
+# packages (Haiku's build-packages, which have no repository file: pinned
+# here by SHA-256). gcc_syslibs_devel is added below, at the image's own
+# gcc_syslibs version. COMPAT: Haiku libraries the image lacks that programs
+# built for it link (Summit's engine: the Media Kit and the Game Kit), built
+# from the image's own commit into $SDK/compat/lib. A program carries them
+# where it looks after /boot/system/lib, so on a Haiku that has them the
+# system's are used; without media_server and the decoder add-ons the media
+# calls fail as they would on any system without them.
 case $ARCH-$RELEASE in
 	x86_64-r1beta6)
 		# The image's haiku package is r1~beta6_hrev59866_79 (874f0cea9d).
 		VERSION=r1~beta6_hrev59866_79
 		COMMIT=874f0cea9d07c6091817acf8e2cef61f2b2c453f
-		ISO=haiku-r1beta6-x86_64-anyboot.iso
-		ISO_SHA256=bb7743474fd175aea511be1799764ba054465285bbdf54c4722ca61d1fb4f5c9
-		ISO_URLS=(https://mirrors.rit.edu/haiku/r1beta6/$ISO
-			https://ftp.osuosl.org/pub/haiku/r1beta6/$ISO
-			https://mirror.aarnet.edu.au/pub/haiku/r1beta6/$ISO)
+		ARCHIVE=haiku-r1beta6-x86_64-anyboot.iso
+		ARCHIVE_SHA256=bb7743474fd175aea511be1799764ba054465285bbdf54c4722ca61d1fb4f5c9
+		ARCHIVE_URLS=(https://mirrors.rit.edu/haiku/r1beta6/$ARCHIVE
+			https://ftp.osuosl.org/pub/haiku/r1beta6/$ARCHIVE
+			https://mirror.aarnet.edu.au/pub/haiku/r1beta6/$ARCHIVE)
+		IMAGE=$ARCHIVE
+		REPO_BRANCH=r1beta6
+		TARGET_NAME="Haiku R1/beta6"
+		HAIKUPORTS=(zlib_devel curl_devel openssl3_devel nghttp2_devel libpsl_devel
+			sqlite_devel libxml2_devel libxslt_devel libjpeg_turbo_devel libpng16_devel libwebp_devel
+			lcms_devel brotli_devel woff2_devel freetype_devel expat_devel fontconfig_devel harfbuzz_devel
+			libavif1.0_devel libexecinfo_devel scintilla scintilla_devel lexilla lexilla_devel)
+		BOOTSTRAP=()
+		COMPAT=()
+		;;
+	arm64-r1beta6)
+		# The arm64 nightly of hrev60523 (1 December 2026), commit f6c71a238a
+		# (Haiku's git; the GitHub mirror has no hrev tags). Its image has
+		# Haiku and the bootstrap packages the build takes: bash, coreutils,
+		# FreeType 2.6.3, gcc_syslibs, ICU 74, ncurses, zlib, Noto; no
+		# OpenSSL, curl, Fontconfig, Mesa, FFmpeg or Scintilla. Old nightly
+		# images and repository builds are deleted after some months: what
+		# was fetched stays in $CACHE.
+		VERSION=r1~beta6_hrev60523
+		COMMIT=f6c71a238af85974280d8740bc8a9cd81cb9c857
+		ARCHIVE=haiku-master-hrev60523-arm64-mmc.zip
+		ARCHIVE_SHA256=28b108fc22d171ffcdf15e47203e95b71f4aee92ab6efb22f2371fc42745114e
+		ARCHIVE_URLS=(https://haiku-nightly.cdn.haiku-os.org/arm64/$ARCHIVE)
+		IMAGE=haiku-master-hrev60523-arm64-mmc.image
+		REPO_BRANCH=master
+		TARGET_NAME="Haiku hrev60523"
+		HAIKUPORTS=()
+		BOOTSTRAP=(zlib_devel-1.2.13_bootstrap-1-arm64.hpkg:91ad453a53e07b4cad45aa545ec197eaa06e9a6a79f72c41f1b0797f6b3932bc)
+		# The nightly is Haiku's minimum image: no Media Kit or Game Kit
+		# (libmedia.so, libgame.so; haiku_devel has their headers only).
+		COMPAT=(libmedia.so libgame.so)
 		;;
 	*) die "no release $RELEASE for $ARCH" ;;
 esac
-HAIKU_REPO_URL=https://eu.hpkg.haiku-os.org/haiku/$RELEASE/$ARCH/$VERSION
+HAIKU_REPO_URL=https://eu.hpkg.haiku-os.org/haiku/$REPO_BRANCH/$ARCH/$VERSION
+BUILD_PACKAGES_URL=https://eu.hpkg.haiku-os.org/haikuports/master/build-packages/packages
 UPSTREAM=${HAIKU_UPSTREAM:-https://github.com/haiku/haiku.git}
-# Devel packages for libraries the image has (the ones Summit's engine and
-# browser use), and two libraries it lacks. gcc_syslibs_devel is added below,
-# at the image's own gcc_syslibs version.
-HAIKUPORTS=(zlib_devel curl_devel openssl3_devel nghttp2_devel libpsl_devel
-	sqlite_devel libxml2_devel libxslt_devel libjpeg_turbo_devel libpng16_devel libwebp_devel
-	lcms_devel brotli_devel woff2_devel freetype_devel expat_devel fontconfig_devel harfbuzz_devel
-	libavif1.0_devel libexecinfo_devel scintilla scintilla_devel lexilla lexilla_devel)
 
 if [[ ${AIROS_LOCKED:-} != haiku-$NAME ]]; then
 	exec env AIROS_LOCKED=haiku-$NAME flock "$AIROS_LOCKS/haiku-$NAME.lock" "$0" "$@"
@@ -80,18 +124,24 @@ SDK=$AIROS_SDK/$NAME
 mkdir -p "$CACHE"
 package=$TOOLS/package/package
 
-note "$ISO"
-if [[ ! -f $CACHE/$ISO ]] || ! echo "$ISO_SHA256  $CACHE/$ISO" | sha256sum -c --status; then
-	for url in "${ISO_URLS[@]}"; do
-		curl -fsSL --retry 3 -o "$CACHE/$ISO.part" "$url" && mv "$CACHE/$ISO.part" "$CACHE/$ISO" && break
+note "$ARCHIVE"
+if [[ ! -f $CACHE/$ARCHIVE ]] || ! echo "$ARCHIVE_SHA256  $CACHE/$ARCHIVE" | sha256sum -c --status; then
+	for url in "${ARCHIVE_URLS[@]}"; do
+		curl -fsSL --retry 3 -o "$CACHE/$ARCHIVE.part" "$url" && mv "$CACHE/$ARCHIVE.part" "$CACHE/$ARCHIVE" && break
 		echo "warning: $url failed" >&2
 	done
-	echo "$ISO_SHA256  $CACHE/$ISO" | sha256sum -c --status || die "$ISO does not match its SHA-256"
+	echo "$ARCHIVE_SHA256  $CACHE/$ARCHIVE" | sha256sum -c --status || die "$ARCHIVE does not match its SHA-256"
 fi
 images=$CACHE/image-packages
 if [[ ! -f $images/.done ]]; then
-	# The BFS partition of the anyboot image (the first MBR entry).
-	read -r start size < <(python3 - "$CACHE/$ISO" <<'EOF'
+	image=$CACHE/$IMAGE
+	if [[ $IMAGE != "$ARCHIVE" ]]; then
+		image=$CACHE/$IMAGE.tmp
+		unzip -p "$CACHE/$ARCHIVE" "$IMAGE" > "$image" || die "$ARCHIVE has no $IMAGE"
+	fi
+	# The BFS partition of the image (an MBR entry: the first of the
+	# anyboot ISO, the second of the arm64 image, after its EFI partition).
+	read -r start size < <(python3 - "$image" <<'EOF'
 import struct, sys
 mbr = open(sys.argv[1], "rb").read(512)
 for i in range(4):
@@ -107,7 +157,8 @@ EOF
 	rm -rf "$images" "$CACHE/copy"
 	mkdir -p "$CACHE/copy"
 	printf 'cp -r /myfs/system/packages :%s/copy/\nquit\n' "$CACHE" \
-		| "$TOOLS/bfs_shell/bfs_shell" --start-offset "$start" --end-offset "$((start + size))" "$CACHE/$ISO" > "$CACHE/copy.log"
+		| "$TOOLS/bfs_shell/bfs_shell" --start-offset "$start" --end-offset "$((start + size))" "$image" > "$CACHE/copy.log"
+	[[ $image == "$CACHE/$ARCHIVE" ]] || rm -f "$image"
 	mv "$CACHE/copy/packages" "$images"
 	rm -rf "$CACHE/copy"
 	ls "$images"/haiku-"$VERSION"-*.hpkg > /dev/null || die "the image has no haiku $VERSION package"
@@ -139,6 +190,42 @@ if [[ $(git -C "$src" rev-parse HEAD 2>/dev/null) != "$COMMIT" ]]; then
 	git -C "$src" checkout -q FETCH_HEAD
 fi
 
+compat_dir=$CACHE/compat
+if [[ ${#COMPAT[@]} -gt 0 ]]; then
+	note "the kits the image lacks: ${COMPAT[*]} ($COMMIT)"
+	# The whole tree of the image's commit, configured with the SDK's
+	# compiler; kept by commit and compiler, so it is built once.
+	tree=$CACHE/haiku-tree build=$CACHE/haiku-build
+	key=$( { echo "$COMMIT ${COMPAT[*]}"; "${BASE_CROSS}gcc" --version | head -1; } | sha256sum | cut -c1-16)
+	if [[ $(cat "$compat_dir/.key" 2>/dev/null) != "$key" ]]; then
+		if [[ $(git -C "$tree" rev-parse HEAD 2>/dev/null) != "$COMMIT" ]]; then
+			rm -rf "$tree"
+			git init -q "$tree"
+			git -C "$tree" remote add origin "$UPSTREAM"
+			git -C "$tree" fetch -q --depth 1 origin "$COMMIT"
+			git -C "$tree" checkout -q FETCH_HEAD
+		fi
+		rm -rf "$build" "$compat_dir"
+		mkdir -p "$build"
+		(cd "$build" && "$tree/configure" --distro-compatibility compatible --no-full-xattr \
+			--cross-tools-prefix "$BASE_CROSS") > "$CACHE/compat-configure.log" 2>&1 \
+			|| { tail -20 "$CACHE/compat-configure.log"; die "configuring Haiku $COMMIT failed"; }
+		(cd "$build" && jam -q -j"$JOBS" "${COMPAT[@]}") > "$CACHE/compat-build.log" 2>&1 \
+			|| { grep -m5 -B2 -A10 -E 'error|failed' "$CACHE/compat-build.log"; die "building ${COMPAT[*]} failed (log: $CACHE/compat-build.log)"; }
+		mkdir -p "$compat_dir.new"
+		for lib in "${COMPAT[@]}"; do
+			found=$(find "$build/objects/haiku" -name "$lib" -type f -path '*/release/*' | head -n 1)
+			[[ -n $found ]] || die "the Haiku build made no $lib"
+			cp "$found" "$compat_dir.new/"
+		done
+		echo "$key" > "$compat_dir.new/.key"
+		rm -rf "$compat_dir" && mv "$compat_dir.new" "$compat_dir"
+		# The objects are not needed again for this commit.
+		rm -rf "$build"
+	fi
+	ls -l "$compat_dir"
+fi
+
 note "sysroot $NAME"
 new=$SDK.new
 rm -rf "$new"
@@ -159,6 +246,8 @@ rm -f "$root/.PackageInfo"
 mkdir -p "$root/develop/headers"
 cp -a "$src/headers/private" "$root/develop/headers/"
 printf '*libgcc:\n-lgcc_s -lgcc\n\n' > "$new/shared-unwinder.specs"
+mkdir -p "$new/compat/lib"
+[[ ${#COMPAT[@]} == 0 ]] || cp "${COMPAT[@]/#/$compat_dir/}" "$new/compat/lib/"
 # The compiler, and the host rc and xres with their libraries.
 rsync -rl "${BASE_CROSS%/bin/*}/" "$new/cross-tools/"
 mkdir -p "$new/host-tools/bin" "$new/host-tools/lib"
@@ -178,24 +267,35 @@ note "HaikuPorts devel packages"
 # gcc_syslibs_devel at the image's gcc_syslibs version exactly: its headers
 # and static libraries go with the release's GCC (13.3, the SDK's compiler),
 # and HaikuPorts has moved on (GCC 15 on master and r1beta6 since November
-# 2026) and deleted the old builds. Kept in $CACHE once found.
+# 2026) and deleted the old builds. Kept in $CACHE once found. arm64's is a
+# bootstrap package, from Haiku's build-packages.
 syslibs=$(cd "$images" && ls gcc_syslibs-[0-9]*-"$ARCH".hpkg)
 gcc_devel=${syslibs/#gcc_syslibs-/gcc_syslibs_devel-}
 if [[ ! -f $CACHE/$gcc_devel ]]; then
 	known=$AIROS_CACHE/haikuports/$ARCH/packages/$gcc_devel
 	[[ ! -f $known ]] || { cp "$known" "$CACHE/$gcc_devel.part" && mv "$CACHE/$gcc_devel.part" "$CACHE/$gcc_devel"; }
-	for repo in "haikuports/$RELEASE" haikuports/master; do
+	for url in "https://eu.hpkg.haiku-os.org/haikuports/$RELEASE/$ARCH/current/packages" \
+			"https://eu.hpkg.haiku-os.org/haikuports/master/$ARCH/current/packages" "$BUILD_PACKAGES_URL"; do
 		[[ -f $CACHE/$gcc_devel ]] && break
-		curl -fsSL --retry 3 -o "$CACHE/$gcc_devel.part" \
-			"https://eu.hpkg.haiku-os.org/$repo/$ARCH/current/packages/$gcc_devel" \
+		curl -fsSL --retry 3 -o "$CACHE/$gcc_devel.part" "$url/$gcc_devel" 2> /dev/null \
 			&& mv "$CACHE/$gcc_devel.part" "$CACHE/$gcc_devel"
 	done
 	rm -f "$CACHE/$gcc_devel.part"
 fi
 [[ -f $CACHE/$gcc_devel ]] || die "no $gcc_devel, the devel package of the image's $syslibs (HaikuPorts has deleted it; put a copy in $CACHE)"
+: > "$CACHE/haikuports.txt"
 # haikuports.py reads the package tools from the air/OS SDK of ARCH (the same
 # as this one's), since this one is not in place yet.
-"$AIROS_CI/deps/haikuports.py" fetch --no-deps "$ARCH" "${HAIKUPORTS[@]}" > "$CACHE/haikuports.txt"
+[[ ${#HAIKUPORTS[@]} == 0 ]] \
+	|| "$AIROS_CI/deps/haikuports.py" fetch --no-deps "$ARCH" "${HAIKUPORTS[@]}" > "$CACHE/haikuports.txt"
+for entry in "${BOOTSTRAP[@]}"; do
+	file=${entry%%:*} sha=${entry#*:}
+	if [[ ! -f $CACHE/$file ]] || [[ $(sha256sum < "$CACHE/$file" | cut -d' ' -f1) != "$sha" ]]; then
+		curl -fsSL --retry 3 -o "$CACHE/$file.part" "$BUILD_PACKAGES_URL/$file" && mv "$CACHE/$file.part" "$CACHE/$file"
+	fi
+	[[ $(sha256sum < "$CACHE/$file" | cut -d' ' -f1) == "$sha" ]] || die "$file does not match its SHA-256"
+	echo "$CACHE/$file" >> "$CACHE/haikuports.txt"
+done
 echo "$CACHE/$gcc_devel" >> "$CACHE/haikuports.txt"
 while read -r file; do
 	cp "$file" "$new/packages/"
@@ -209,12 +309,13 @@ python3 "$AIROS_CI/lib/fix-devel-links.py" "$root"
 
 cat > "$new/env.sh" <<EOF
 # Haiku $RELEASE $ARCH cross SDK (stock Haiku, not air/OS): the image of
-# $VERSION ($COMMIT), made by airos-ci sdk/build-release-sdk.sh.
+# $VERSION ($COMMIT, $ARCHIVE), made by airos-ci sdk/build-release-sdk.sh.
 # Compiler (CROSS) and host rc and xres (HOST_TOOLS) are copies of the air/OS
 # $ARCH SDK's; TOOLS, ATTRS and MIMEDB are that SDK's (use them under its lock).
 AIROS_ARCH=$ARCH
 AIROS_SDK_NAME=$NAME
 HAIKU_RELEASE=$RELEASE
+HAIKU_TARGET_NAME="$TARGET_NAME"
 HAIKU_REVISION=$VERSION
 HAIKU_SHA=$COMMIT
 HAIKU_BUILD=$HAIKU_BUILD
@@ -227,6 +328,8 @@ TOOLS=$BASE_TOOLS
 ATTRS=$ATTRS
 MIMEDB=$MIMEDB
 UNWIND_SPECS=$SDK/shared-unwinder.specs
+# Haiku libraries the image lacks, which programs carry (empty: none)
+COMPAT_LIBS=$( [[ ${#COMPAT[@]} == 0 ]] || echo "$SDK/compat/lib")
 EOF
 echo "$VERSION" > "$new/revision"
 rm -rf "$SDK.old"

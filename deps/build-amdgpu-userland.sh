@@ -180,7 +180,7 @@ np=$GLROOT$PREFIX
 mkdir -p "$np"
 
 # llvm-config for the Haiku LLVM, which cannot run here: what Mesa's meson asks
-# (as deps/build-gl-x86_64.sh makes it).
+# (as deps/build-gl-private.sh makes it).
 llvm_cmake=$system/lib/cmake/llvm/LLVMConfig.cmake
 llvm_version=$(sed -n 's/^set(LLVM_PACKAGE_VERSION \(.*\))/\1/p' "$llvm_cmake")
 [[ $llvm_version == 21.* ]] || die "HaikuPorts' llvm21 has LLVM $llvm_version"

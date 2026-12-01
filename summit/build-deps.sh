@@ -16,6 +16,14 @@
 #   for AVIF images dav1d and libavif, for JPEG XL images highway and
 #   libjxl, and for WebGPU Dawn.
 #
+# For stock arm64 Haiku (AIROS_TARGET=r1beta6: a nightly, the minimum image,
+# with no HaikuPorts) the prefix also has what that image lacks: OpenSSL
+# (built as the air/OS images' airos_openssl, deps/recipes/openssl.sh), a CA
+# bundle (curl's extract of Mozilla's roots, which curl is built to use),
+# Scintilla and Lexilla (the developer tools' text views; HaikuPorts has them
+# on x86_64), and the Media Kit and Game Kit of the image's own commit
+# (COMPAT_LIBS, sdk/build-release-sdk.sh).
+#
 # For x86_64 (air/OS, and a Haiku release with AIROS_TARGET=r1beta6) only
 # ICU 78, libzip, libepoxy, highway and libjxl are built (HaikuPorts' libjxl
 # is 0.6, older than WebKit takes): the image has the others, and the
@@ -58,6 +66,19 @@ export CPPFLAGS="-I$P/include" CFLAGS="-O2 -fPIC -I$P/include" CXXFLAGS="-O2 -fP
 export LDFLAGS="-L$P/lib -Wl,-rpath-link,$P/lib -Wl,-rpath-link,$SYSROOT/boot/system/lib $LINK"
 export PKG_CONFIG_LIBDIR=$P/lib/pkgconfig PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR=
 BUILD_TRIPLET=$(uname -m)-pc-linux-gnu
+# A Haiku release without OpenSSL or CA certificates (arm64: the minimum
+# image): the prefix has its own, and the engine package carries them.
+OWN_OPENSSL=0 OWN_CA=0
+if [[ $SDK_NAME != "$ARCH" ]]; then
+	[[ -f $DEPS/develop/lib/pkgconfig/openssl.pc ]] || OWN_OPENSSL=1
+	[[ -f $SYSROOT/boot/system/data/ssl/CARootCertificates.pem ]] || OWN_CA=1
+fi
+# Where the engine package puts the CA bundle (build-app-packages.sh
+# build_summit_webkit: the prefix's etc/ssl), for curl's default.
+CA_BUNDLE=/boot/system/data/ssl/CARootCertificates.pem
+((OWN_CA == 0)) || CA_BUNDLE=/boot/system/lib/summit-webkit/etc/ssl/CARootCertificates.pem
+CACERT_URL=https://curl.se/ca/cacert-2026-11-05.pem
+CACERT_SHA256=427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
 
 TC=$SUMMIT_ROOT/toolchain.cmake
 cat > "$TC" <<EOF
@@ -128,6 +149,14 @@ r_zlib() { # the SDK's zlib, visible in the prefix for every consumer
 	printf 'prefix=%s\nlibdir=${prefix}/lib\nincludedir=${prefix}/include\nName: zlib\nDescription: zlib\nVersion: %s\nLibs: -L${libdir} -lz\nCflags: -I${includedir}\n' \
 		"$P" "$version" > "$P/lib/pkgconfig/zlib.pc"
 }
+# fetch_verified URL SHA256 FILE: a download kept in the cache by checksum
+fetch_verified() {
+	if [[ ! -f $3 ]] || ! echo "$2  $3" | sha256sum -c --status; then
+		mkdir -p "$(dirname "$3")"
+		curl -fsSL --retry 3 -o "$3.part" "$1" && mv "$3.part" "$3"
+	fi
+	echo "$2  $3" | sha256sum -c --status || die "$1 does not match its SHA-256"
+}
 r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): its pkg-config files
 	# OpenSSL is the image's on every architecture, as on x86_64 (HaikuPorts'
 	# openssl3): the engine and curl link it, and summit_webkit requires
@@ -136,6 +165,23 @@ r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): it
 	# image's libngtcp2_crypto_ossl (WebTransport, #176) then missed
 	# SSL_set_quic_tls_transport_params: Summit did not start on arm64.
 	rm -rf "$P/include/openssl" "$P"/lib/libssl.* "$P"/lib/libcrypto.* "$P"/lib/engines-3 "$P"/lib/ossl-modules
+	if ((OWN_OPENSSL)); then
+		# A release without OpenSSL (arm64 Haiku): the engine's own, the
+		# version and patches of the air/OS images' airos_openssl, shared
+		# libraries only. OPENSSLDIR is where Haiku keeps SSL settings.
+		local VERSION SOURCE_URL SOURCE_SHA256 target tarball
+		eval "$(grep -E '^(VERSION|SOURCE_URL|SOURCE_SHA256)=' "$AIROS_CI/deps/recipes/openssl.sh")"
+		tarball=$AIROS_CACHE/sources/openssl-$VERSION.tar.gz
+		fetch_verified "$SOURCE_URL" "$SOURCE_SHA256" "$tarball"
+		rm -rf _src && mkdir _src && tar -xzf "$tarball" -C _src --strip-components=1 && cd _src
+		patch -s -p1 < "$AIROS_CI/deps/recipes/patches/openssl-$VERSION.patchset"
+		case $ARCH in arm64) target=haiku-aarch64 ;; x86_64) target=haiku-x86_64 ;; esac
+		./Configure "$target" shared no-tests no-docs --prefix="$P" --libdir=lib \
+			--openssldir=/boot/system/data/ssl
+		make -j"$JOBS"
+		make install_sw
+		return
+	fi
 	local dir=$DEPS/develop/lib/pkgconfig name
 	for name in openssl libssl libcrypto; do
 		[[ -f $dir/$name.pc ]] || die "no $name.pc in $DEPS (deps/build-deps.sh $ARCH openssl)"
@@ -143,6 +189,14 @@ r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): it
 		sed -e "s|^prefix=.*|prefix=$DEPS|" -e "s|/boot/system/|$DEPS/|g" \
 			-e 's|^libdir=.*|libdir=${prefix}/develop/lib|' "$dir/$name.pc" > "$P/lib/pkgconfig/$name.pc"
 	done
+}
+r_cacert() { # a release without CA certificates (arm64 Haiku): Mozilla's roots, curl's extract
+	fetch_verified "$CACERT_URL" "$CACERT_SHA256" "$AIROS_CACHE/sources/$(basename "$CACERT_URL")"
+	mkdir -p "$P/etc/ssl"
+	cp "$AIROS_CACHE/sources/$(basename "$CACERT_URL")" "$P/etc/ssl/CARootCertificates.pem"
+}
+r_compat() { # the Haiku libraries the image lacks (the Media Kit and Game Kit of arm64 Haiku)
+	cp "$COMPAT_LIBS"/*.so "$P/lib/"
 }
 r_nghttp2() { cm -DENABLE_LIB_ONLY=ON -DBUILD_STATIC_LIBS=OFF -DENABLE_DOC=OFF; }
 r_libpsl() {
@@ -157,7 +211,7 @@ r_curl() {
 	autoreconf -fi
 	ac --with-openssl --with-nghttp2="$P" --with-zlib="$P" --without-libpsl \
 		--without-brotli --without-zstd --without-libidn2 --disable-ldap --disable-manual \
-		--disable-docs --with-ca-bundle=/boot/system/data/ssl/CARootCertificates.pem \
+		--disable-docs --with-ca-bundle="$CA_BUNDLE" \
 		--without-ca-path LIBS=-lnetwork
 }
 r_sqlite() {
@@ -335,6 +389,23 @@ r_libavif() { # AVIF images (WebKit's USE_AVIF): decoding only, with dav1d
 		-DAVIF_LIBXML2=OFF -DAVIF_JPEG=OFF -DAVIF_ZLIBPNG=OFF -DAVIF_BUILD_APPS=OFF \
 		-DAVIF_BUILD_TESTS=OFF -DAVIF_BUILD_EXAMPLES=OFF
 }
+r_scintilla() { # a release without HaikuPorts (arm64 Haiku): the developer tools' editor
+	# component, as deps/recipes/scintilla.sh builds it for the air/OS images
+	make -C haiku -j"$JOBS" CXX="$CXX" AR="$AR"
+	mkdir -p "$P/include/scintilla"
+	cp -a bin/libscintilla.so "$P/lib/"
+	cp include/ILoader.h include/ILexer.h include/Sci_Position.h include/Scintilla.h \
+		include/ScintillaCall.h include/ScintillaMessages.h include/ScintillaStructures.h \
+		include/ScintillaTypes.h haiku/ScintillaView.h "$P/include/scintilla/"
+}
+r_lexilla() { # and its lexers (deps/recipes/lexilla.sh), against Scintilla's headers,
+	# which its makefile takes from ../scintilla: the checkout beside this one
+	[[ -d ../scintilla/include ]] || die "no Scintilla checkout beside Lexilla's (build scintilla first)"
+	make -C src -j"$JOBS" CXX="$CXX" AR="$AR"
+	mkdir -p "$P/include/lexilla"
+	cp -a bin/liblexilla.so "$P/lib/"
+	cp include/Lexilla.h include/SciLexer.h "$P/include/lexilla/"
+}
 r_highway() { # libjxl's SIMD library (runtime dispatch on x86_64, NEON on arm64)
 	cm -DHWY_ENABLE_TESTS=OFF -DHWY_ENABLE_EXAMPLES=OFF -DHWY_ENABLE_CONTRIB=OFF -DBUILD_TESTING=OFF
 }
@@ -395,6 +466,13 @@ if [[ -z $SYSLIBS ]]; then
 else
 	ORDER=(zlib system libzip icu libepoxy highway libjxl dawn)
 fi
+# What a release without HaikuPorts lacks (arm64 Haiku): before curl, the CA
+# bundle it defaults to; Scintilla and Lexilla for the browser; the kits.
+((OWN_CA == 0)) || ORDER=(cacert "${ORDER[@]}")
+if [[ $SDK_NAME != "$ARCH" && ! -e $SYSROOT/boot/system/develop/lib/libscintilla.so ]]; then
+	ORDER+=(scintilla lexilla)
+fi
+[[ -z ${COMPAT_LIBS:-} ]] || ORDER+=(compat)
 # A prefix that still has the copies of the system's libraries the x86_64
 # engine carried until 12 October 2026 starts again: CMake would find them
 # there first.
@@ -409,10 +487,18 @@ for name in "${ORDER[@]}"; do
 	fn=r_${name//-/_}
 	if [[ $name == zlib ]]; then
 		FORK_COMMIT=sdk-$(sha256sum "$SYSROOT/boot/system/develop/headers/zlib.h" | cut -c1-16)
+	elif [[ $name == openssl ]] && ((OWN_OPENSSL)); then
+		# the recipe's tarball and patches
+		FORK_COMMIT=own-$(cat "$AIROS_CI/deps/recipes/openssl.sh" \
+			"$AIROS_CI"/deps/recipes/patches/openssl-*.patchset | sha256sum | cut -c1-16)
 	elif [[ $name == openssl ]]; then
 		# the image's OpenSSL, by content
 		FORK_COMMIT=deps-$(cat "$DEPS"/lib/libssl.so.3 "$DEPS"/lib/libcrypto.so.3 \
 			"$DEPS"/develop/lib/pkgconfig/openssl.pc | sha256sum | cut -c1-16)
+	elif [[ $name == cacert ]]; then
+		FORK_COMMIT=$CACERT_SHA256
+	elif [[ $name == compat ]]; then
+		FORK_COMMIT=sdk-$(cat "$COMPAT_LIBS"/*.so | sha256sum | cut -c1-16)
 	elif [[ $name == system ]]; then
 		# in the same order whatever the locale (people and CI share the stamps)
 		FORK_COMMIT=sdk-$(cd "$SYSLIBS/develop/lib/pkgconfig" && ls | LC_ALL=C sort \
@@ -431,7 +517,7 @@ for name in "${ORDER[@]}"; do
 	if [[ $name == dawn ]]; then
 		# Dawn's dependencies come from its DEPS (r_dawn), not its submodules
 		FORK_SUBMODULES=0 fork_checkout "$name" "$src"
-	elif [[ $name != zlib && $name != system && $name != openssl ]]; then
+	elif [[ $name != zlib && $name != system && $name != openssl && $name != cacert && $name != compat ]]; then
 		fork_checkout "$name" "$src"
 	fi
 	mkdir -p "$src"

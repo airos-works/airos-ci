@@ -13,7 +13,8 @@
 # Haiku revision rewrites only the headers that changed, and the engine's
 # ninja rebuilds only what includes them.
 # Sets ARCH, TRIPLET, CROSS, SYSROOT, UNWIND_SPECS, HAIKU_RELEASE (empty for
-# air/OS), HAIKU_REVISION, HAIKU_SHA and DEPS (the GL stack and app libraries
+# air/OS), HAIKU_REVISION, HAIKU_SHA, COMPAT_LIBS (Haiku libraries the
+# release's image lacks; empty for most) and DEPS (the GL stack and app libraries
 # of deps/build-deps.sh; a release's sysroot), and puts the host rc and xres
 # on PATH.
 #
@@ -59,6 +60,13 @@ summit_sdk() {
 		rsync -rlc --chmod=g+rwX --delete "$SYSROOT/" "${gl[@]}" "$SUMMIT_ROOT/sysroot/"
 		rsync -rlc --chmod=g+rwX --delete "${CROSS%/bin/*}/" "$SUMMIT_ROOT/cross-tools/"
 		cp "$UNWIND_SPECS" "$SUMMIT_ROOT/shared-unwinder.specs"
+		# Haiku libraries the release's image lacks, which the engine
+		# carries (arm64 Haiku: the Media Kit and Game Kit)
+		if [[ -n ${COMPAT_LIBS:-} ]]; then
+			rsync -rlc --chmod=g+rwX --delete "$COMPAT_LIBS/" "$SUMMIT_ROOT/compat/"
+		else
+			rm -rf "$SUMMIT_ROOT/compat"
+		fi
 		# The host rc and xres (WebKit's Haiku resources) with their libraries
 		# (a release SDK has its own copies: HOST_TOOLS).
 		local tools=$SUMMIT_ROOT/host-tools.new tool lib
@@ -99,6 +107,7 @@ TRIPLET=$TRIPLET
 CROSS=$SUMMIT_ROOT/cross-tools/bin/$TRIPLET-
 SYSROOT=$SUMMIT_ROOT/sysroot
 UNWIND_SPECS=$SUMMIT_ROOT/shared-unwinder.specs
+COMPAT_LIBS=${COMPAT_LIBS:+$SUMMIT_ROOT/compat}
 EOF
 	) 9>"$AIROS_LOCKS/haiku-$SDK_NAME.lock"
 	. "$SUMMIT_ROOT/sdk-env.sh"

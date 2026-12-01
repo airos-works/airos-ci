@@ -11,11 +11,14 @@
 # into the air/OS package pool for the images, the engine into the prefix of
 # the applications that link it, and the symbols (summit/take-packages.sh).
 #
-# Then the same for stock Haiku releases (haiku-releases; x86_64 only):
-# against the release's own SDK, in trees of their own, never into the air/OS
-# pool; published as the rolling "latest-haiku" release and the README's
-# "Latest Haiku builds" section. A failed Haiku build does not hold back the
-# air/OS packages.
+# Then the same for stock Haiku releases (haiku-releases, for each of
+# haiku-architectures; arm64 Haiku has no release, and its r1beta6 SDK is a
+# pinned arm64 nightly): against the release's own SDK, in trees of their
+# own, never into the air/OS pool; published as the rolling "latest-haiku"
+# release and the README's "Latest Haiku builds" section. A failed Haiku
+# build does not hold back the air/OS packages; the Haiku packages are
+# published only when every architecture built, so the release never mixes
+# builds.
 #
 # With `website`, the build then brings the download page of Summit's website
 # up to the releases it published (summit/update-website.sh): publishing
@@ -59,10 +62,15 @@ on:
         type: string
         default: ''
       haiku-releases:
-        description: space-separated stock Haiku releases to build for as well (x86_64 only; empty for none)
+        description: space-separated stock Haiku releases to build for as well (empty for none)
         required: false
         type: string
         default: r1beta6
+      haiku-architectures:
+        description: space-separated architectures of the stock Haiku builds (arm64 is a pinned nightly)
+        required: false
+        type: string
+        default: x86_64 arm64
       airos-ci-ref:
         description: airos-ci revision with the build scripts
         required: false
@@ -125,12 +133,14 @@ jobs:
         run: |
           echo "## Packages for stock Haiku" >> "$GITHUB_STEP_SUMMARY"
           for release in ${{ inputs.haiku-releases }}; do
-            echo "::group::x86_64 for Haiku $release"
             list=$RUNNER_TEMP/packages-$release.txt
             rm -f "$list"
-            AIROS_TARGET=$release OUT_LIST=$list \
-              "$RUNNER_TEMP/airos-ci/summit/build-summit.sh" x86_64 "$GITHUB_WORKSPACE"
-            echo "::endgroup::"
+            for arch in ${{ inputs.haiku-architectures }}; do
+              echo "::group::$arch for Haiku $release"
+              AIROS_TARGET=$release OUT_LIST=$list \
+                "$RUNNER_TEMP/airos-ci/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
+              echo "::endgroup::"
+            done
             while read -r package; do
               echo "- $release: \`$(basename "$package")\` ($(du -h "$package" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
             done < "$list"
@@ -187,7 +197,7 @@ jobs:
       - name: Report a failed stock Haiku build
         if: steps.haiku.outcome == 'failure'
         run: |
-          echo "::error title=Stock Haiku build failed::The air/OS packages were built and published; the build for Haiku ${{ inputs.haiku-releases }} failed (see 'Build for stock Haiku')."
+          echo "::error title=Stock Haiku build failed::The air/OS packages were built and published; the build for Haiku ${{ inputs.haiku-releases }} (${{ inputs.haiku-architectures }}) failed, and no Haiku packages were published (see 'Build for stock Haiku')."
           exit 1
 
   # The main build server takes what its image and application builds read.
@@ -219,8 +229,10 @@ jobs:
         if: inputs.haiku-releases != '' && needs.build.outputs.haiku == 'success'
         run: |
           for release in ${{ inputs.haiku-releases }}; do
-            echo "::group::x86_64 for Haiku $release"
-            AIROS_TARGET=$release "$RUNNER_TEMP/airos-ci/summit/take-packages.sh" x86_64
-            echo "::endgroup::"
+            for arch in ${{ inputs.haiku-architectures }}; do
+              echo "::group::$arch for Haiku $release"
+              AIROS_TARGET=$release "$RUNNER_TEMP/airos-ci/summit/take-packages.sh" "$arch"
+              echo "::endgroup::"
+            done
           done
 
