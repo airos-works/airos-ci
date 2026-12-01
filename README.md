@@ -424,7 +424,7 @@ and `images/smoke-test.sh` record each build in `/data2/airos/builds`
 | `sdk/build-rust.sh` | a pinned Rust nightly with std for x86_64 and ARM64 Haiku; bindgen and cbindgen for NVK's NAK |
 | `apps/build-app-packages.sh` | cross-builds the applications, `summit_webkit`, `summit` and `summit_webkitlegacy` into Haiku packages |
 | `apps/ci-build-app.sh`, `apps/publish.sh` | the CI step of the app pipelines; the release and README update |
-| `summit/` | the Summit pipeline: engine libraries (`build-deps.sh`), WebKit (`build-engine.sh`), packages (`build-summit.sh`); between the two build servers: `sync-sdk.sh` (the SDKs to the Summit server), `take-packages.sh` (its packages to the main one), `engine-for-apps.sh` |
+| `summit/` | the Summit pipeline: engine libraries (`build-deps.sh`), WebKit (`build-engine.sh`), packages (`build-summit.sh`); between the two build servers: `sync-sdk.sh` (the SDKs to the Summit server), `take-packages.sh` (its packages to the main one), `engine-for-apps.sh`; `update-website.sh` (the website's download links after a release) |
 | `images/` | `build-image.sh TARGET` (`CLEAN=1`: Haiku from scratch), `smoke-test.sh TARGET`, the nginx that serves the images and the dashboard |
 | `dashboard/` | the build dashboard (`server.py`, `index.html`, `install.sh`) |
 | `forks/` | the third-party sources as airos-works forks: `forks.json` (what and how), `forks.lock.json` (pinned commits), `make-forks.py`, `patches/` |
@@ -499,6 +499,21 @@ killed runners there several times). Summit's workflow
 2. `pool`, on airos-build: `summit/take-packages.sh` takes the packages into
    the package pool, the engine into `DEPS` for the applications that link it,
    and the symbols.
+
+After it publishes, `build` also updates the download page of
+[summitbrowser.works](https://summitbrowser.works) (`airos-works/summit-website`,
+the workflow's `website` input): the rolling releases are recreated on every
+build and the file names carry the build's date, so the site's links to the
+build before are dead from that moment. `summit/update-website.sh` clones the
+site, has its `scripts/sync.py` read the new releases (failing unless `latest`
+is this build's commit), builds and checks the site, and pushes
+`data/releases.json`; that push deploys the site. It pushes with a deploy key
+of the website repository, the secret `SUMMIT_WEBSITE_DEPLOY_KEY` of
+`airos-works/summit` passed as `website-deploy-key`: the job's own token
+reaches only the repository it runs in, and a push made with it would not
+start the site's workflow. A failed update fails the run and leaves the pool
+job alone; `gh workflow run pages.yml -R airos-works/summit-website` repairs
+the links by hand.
 
 The server has the same paths as airos-build (the SDKs' `env.sh` files and the
 Haiku host tools name them): `/data1/airos`, `/data2/airos` and
