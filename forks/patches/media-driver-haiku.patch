@@ -1,0 +1,728 @@
+From fedd096a54efbd9954ec63354b9e6b8cf805a4e5 Mon Sep 17 00:00:00 2001
+From: Justin Gasper <jmgasper@gmail.com>
+Date: Wed, 2 Dec 2026 09:56:12 +1100
+Subject: [PATCH] Haiku: iHD on i915_drm
+
+i915_drm is Linux 6.18's i915 as a Haiku add-on, with the DRM nodes, the
+i915 uapi and the Haiku ioctls of libdrm's drm_haiku.h. The driver keeps
+its Linux OS layer there (it defines __linux__ for all its builds); what
+Haiku lacks:
+
+- Haiku cannot mmap() a device: buffer objects (GEM_MMAP_OFFSET, or
+  GEM_MMAP_GTT) are mapped with DRM_HAIKU_IOCTL_MAP and unmapped by
+  address with DRM_HAIKU_IOCTL_UNMAP, as libdrm's drmHaikuMmap() does,
+  in the bundled xf86drm.c (drm_haiku.h: the part of libdrm's the driver
+  needs). i915_drm has no legacy GEM_MMAP; the driver takes
+  MMAP_OFFSET, which the kernel reports (MMAP_GTT_VERSION 4 and later).
+- The bundled uapi drm.h: Linux's ioctl numbers without <linux/types.h>
+  (Haiku's BSD <sys/ioccom.h> encodes them differently), as libdrm's
+  drm.h on Haiku, ahead of the __linux__ case; dma-buf.h takes its
+  types from it.
+- No System V shared memory: the dual VDBox workload counters the
+  legacy OS context keeps there are the process's own
+  (mos_shm_haiku.h); semaphores exist.
+- No Linux frame buffer device: the display size for decode processing
+  is the driver's default (1280x720); no <sys/sysmacros.h> (no device
+  numbers: cmrtlib's drmGetDevice() finds no device, the adapter's BDF
+  stays 0), no <sys/syscall.h> (CM's thread ID is find_thread()).
+- dlopen() is in libroot: CMAKE_DL_LIBS instead of dl.
+
+Built with positive POSIX errors (posix_error_mapper), as libdrm and
+libva are on Haiku. Cross-built for x86_64 Haiku with GCC 13
+(BUILD_CMRTLIB=OFF, MEDIA_RUN_TEST_SUITE=OFF, MEDIA_BUILD_FATAL_WARNINGS=OFF)
+against gmmlib 22.10.2 and libva 2.24.1. On a Tiger Lake GPU (Iris Xe,
+8086:9a40): vainfo lists the profiles; H.264, HEVC Main and Main10,
+VP9 profiles 0 and 2, AV1, VC-1 decode bit exact against FFmpeg's
+software decoders, MPEG-2 within its IDCT's rounding (65 dB).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ cmrtlib/linux/hardware/drm_device.h           |   7 +
+ media_common/linux/common/os/mos_shm_haiku.h  | 170 ++++++++++++++++++
+ .../linux/common/cm/hal/cm_innerdef_os.h      |   8 +
+ .../common/codec/ddi/media_libva_decoder.cpp  |   8 +
+ media_driver/linux/common/ddi/media_libva.cpp |   2 +
+ .../linux/common/os/mos_context_specific.cpp  |   4 +
+ .../linux/common/os/mos_os_specific.c         |   4 +
+ media_driver/media_top_cmake.cmake            |   3 +-
+ .../codec/ddi/dec/ddi_decode_functions.cpp    |   8 +
+ .../common/os/i915/include/libdrm_macros.h    |  24 ++-
+ .../linux/common/os/i915/include/uapi/drm.h   |  56 +++++-
+ .../common/os/i915/include/uapi/drm_haiku.h   |  38 ++++
+ media_softlet/linux/common/os/i915/xf86drm.c  |  82 +++++++++
+ .../common/os/mos_context_specific_next.cpp   |   4 +
+ .../linux/common/os/mos_os_specific_next.cpp  |   4 +
+ .../linux/common/os/xe/include/dma-buf.h      |   4 +
+ .../linux/common/os/xe/mos_bufmgr_xe.c        |   2 +
+ 17 files changed, 425 insertions(+), 3 deletions(-)
+ create mode 100644 media_common/linux/common/os/mos_shm_haiku.h
+ create mode 100644 media_softlet/linux/common/os/i915/include/uapi/drm_haiku.h
+
+diff --git a/cmrtlib/linux/hardware/drm_device.h b/cmrtlib/linux/hardware/drm_device.h
+index 99f330e67..494c7e369 100644
+--- a/cmrtlib/linux/hardware/drm_device.h
++++ b/cmrtlib/linux/hardware/drm_device.h
+@@ -39,7 +39,14 @@
+ #include <limits.h>
+ #include <signal.h>
+ #include <time.h>
++#if defined(__HAIKU__)
++/* Haiku: no device numbers (and no sysfs): drmGetDevice() finds no device */
++#include <sys/types.h>
++#define major(dev) ((unsigned int)(((dev) >> 8) & 0xfff))
++#define minor(dev) ((unsigned int)(((dev) & 0xff) | (((dev) >> 12) & 0xfff00)))
++#else
+ #include <sys/sysmacros.h>   //<sys/types.h>
++#endif
+ #include <sys/stat.h>
+ #define stat_t struct stat
+ #include <sys/ioctl.h>
+diff --git a/media_common/linux/common/os/mos_shm_haiku.h b/media_common/linux/common/os/mos_shm_haiku.h
+new file mode 100644
+index 000000000..234b4a380
+--- /dev/null
++++ b/media_common/linux/common/os/mos_shm_haiku.h
+@@ -0,0 +1,170 @@
++/*
++* Copyright 2026, air/OS. All rights reserved.
++* Distributed under the terms of the MIT License.
++*/
++//!
++//! \file     mos_shm_haiku.h
++//! \brief    System V shared memory for the media driver on Haiku
++//! \details  Haiku has System V semaphores but no shared memory segments.
++//!           The driver keeps its dual VDBox workload counters in one, to
++//!           balance the two video engines between processes; on Haiku each
++//!           process balances on its own: a segment is a block of the
++//!           process's memory per key, with a count of attachments.
++//!
++#ifndef __MOS_SHM_HAIKU_H__
++#define __MOS_SHM_HAIKU_H__
++
++#include <sys/ipc.h>
++#include <errno.h>
++#include <pthread.h>
++#include <stdlib.h>
++
++struct shmid_ds
++{
++    size_t shm_segsz;
++    int    shm_nattch;
++};
++
++struct MosHaikuShmSegment
++{
++    bool   used;
++    bool   removed;
++    key_t  key;
++    size_t size;
++    void  *memory;
++    int    attached;
++};
++
++#define MOS_HAIKU_SHM_SEGMENTS 16
++
++// inline functions: one table and lock for the whole library
++inline pthread_mutex_t *MosHaikuShmLock()
++{
++    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++    return &lock;
++}
++
++inline MosHaikuShmSegment *MosHaikuShmSegments()
++{
++    static MosHaikuShmSegment segments[MOS_HAIKU_SHM_SEGMENTS];
++    return segments;
++}
++
++inline void MosHaikuShmFreeUnused(MosHaikuShmSegment *segment)
++{
++    if (segment->removed && segment->attached == 0)
++    {
++        free(segment->memory);
++        *segment = MosHaikuShmSegment();
++    }
++}
++
++inline int shmget(key_t key, size_t size, int flags)
++{
++    MosHaikuShmSegment *segments = MosHaikuShmSegments();
++    int id = -1, unused = -1;
++    pthread_mutex_lock(MosHaikuShmLock());
++    for (int i = 0; i < MOS_HAIKU_SHM_SEGMENTS; i++)
++    {
++        if (segments[i].used && !segments[i].removed && key != IPC_PRIVATE
++            && segments[i].key == key)
++        {
++            id = i;
++            break;
++        }
++        if (!segments[i].used && unused < 0)
++            unused = i;
++    }
++    if (id >= 0 && segments[id].size < size)
++    {
++        id = -1;
++        errno = EINVAL;
++    }
++    else if (id < 0 && !(flags & IPC_CREAT))
++        errno = ENOENT;
++    else if (id < 0 && unused < 0)
++        errno = ENOSPC;
++    else if (id < 0)
++    {
++        void *memory = calloc(1, size);
++        if (memory == nullptr)
++            errno = ENOMEM;
++        else
++        {
++            segments[unused].used     = true;
++            segments[unused].removed  = false;
++            segments[unused].key      = key;
++            segments[unused].size     = size;
++            segments[unused].memory   = memory;
++            segments[unused].attached = 0;
++            id = unused;
++        }
++    }
++    pthread_mutex_unlock(MosHaikuShmLock());
++    return id;
++}
++
++inline void *shmat(int id, const void *, int)
++{
++    MosHaikuShmSegment *segments = MosHaikuShmSegments();
++    void *memory = (void *)-1;
++    pthread_mutex_lock(MosHaikuShmLock());
++    if (id >= 0 && id < MOS_HAIKU_SHM_SEGMENTS && segments[id].used)
++    {
++        segments[id].attached++;
++        memory = segments[id].memory;
++    }
++    else
++        errno = EINVAL;
++    pthread_mutex_unlock(MosHaikuShmLock());
++    return memory;
++}
++
++inline int shmdt(const void *address)
++{
++    MosHaikuShmSegment *segments = MosHaikuShmSegments();
++    int result = -1;
++    pthread_mutex_lock(MosHaikuShmLock());
++    for (int i = 0; i < MOS_HAIKU_SHM_SEGMENTS; i++)
++    {
++        if (segments[i].used && segments[i].memory == address
++            && segments[i].attached > 0)
++        {
++            segments[i].attached--;
++            MosHaikuShmFreeUnused(&segments[i]);
++            result = 0;
++            break;
++        }
++    }
++    if (result != 0)
++        errno = EINVAL;
++    pthread_mutex_unlock(MosHaikuShmLock());
++    return result;
++}
++
++inline int shmctl(int id, int command, struct shmid_ds *info)
++{
++    MosHaikuShmSegment *segments = MosHaikuShmSegments();
++    int result = -1;
++    pthread_mutex_lock(MosHaikuShmLock());
++    if (id < 0 || id >= MOS_HAIKU_SHM_SEGMENTS || !segments[id].used)
++        errno = EINVAL;
++    else if (command == IPC_STAT && info != nullptr)
++    {
++        info->shm_segsz  = segments[id].size;
++        info->shm_nattch = segments[id].attached;
++        result = 0;
++    }
++    else if (command == IPC_RMID)
++    {
++        segments[id].removed = true;
++        MosHaikuShmFreeUnused(&segments[id]);
++        result = 0;
++    }
++    else
++        errno = EINVAL;
++    pthread_mutex_unlock(MosHaikuShmLock());
++    return result;
++}
++
++#endif  // __MOS_SHM_HAIKU_H__
+diff --git a/media_driver/linux/common/cm/hal/cm_innerdef_os.h b/media_driver/linux/common/cm/hal/cm_innerdef_os.h
+index ecc5f7aef..1cf45fb16 100644
+--- a/media_driver/linux/common/cm/hal/cm_innerdef_os.h
++++ b/media_driver/linux/common/cm/hal/cm_innerdef_os.h
+@@ -36,7 +36,11 @@
+ #include "mos_os.h"
+ #include "media_libva_common.h"
+ #include <sys/types.h>
++#if defined(__HAIKU__)
++#include <OS.h>
++#else
+ #include <sys/syscall.h>
++#endif
+ #include <unistd.h>
+ 
+ 
+@@ -86,5 +90,9 @@ inline void GetLocalTime(PSYSTEMTIME psystime)
+ #endif
+ 
+ #define CmGetCurProcessId() getpid()
++#if defined(__HAIKU__)
++#define CmGetCurThreadId()  find_thread(NULL)
++#else
+ #define CmGetCurThreadId()  syscall(SYS_gettid)
++#endif
+ 
+diff --git a/media_driver/linux/common/codec/ddi/media_libva_decoder.cpp b/media_driver/linux/common/codec/ddi/media_libva_decoder.cpp
+index ad161b7c2..b46cda4f8 100755
+--- a/media_driver/linux/common/codec/ddi/media_libva_decoder.cpp
++++ b/media_driver/linux/common/codec/ddi/media_libva_decoder.cpp
+@@ -47,7 +47,9 @@
+ #include <X11/Xutil.h>
+ #endif
+ 
++#if !defined(__HAIKU__)
+ #include <linux/fb.h>
++#endif
+ 
+ typedef MediaDdiFactory<DdiMediaDecode, DDI_DECODE_CONFIG_ATTR> DdiDecodeFactory;
+ 
+@@ -60,6 +62,11 @@ static int32_t DdiDecode_GetDisplayInfo(VADriverContextP ctx)
+ #endif
+     PDDI_MEDIA_CONTEXT mediaDrvCtx        = DdiMedia_GetMediaContext(ctx);
+     int32_t fd                            = -1;
++#if defined(__HAIKU__)
++    /* Haiku has no Linux frame buffer device: the default size below */
++    struct { uint32_t xres, yres; } vsinfo = { 0, 0 };
++    (void)fd;
++#else
+     struct fb_var_screeninfo              vsinfo;
+     vsinfo.xres                           = 0;
+     vsinfo.yres                           = 0;
+@@ -78,6 +85,7 @@ static int32_t DdiDecode_GetDisplayInfo(VADriverContextP ctx)
+         DDI_NORMALMESSAGE("GetDisplayInfo: cannot open device!\n");
+     }
+ 
++#endif
+     if(vsinfo.xres <= 0 || vsinfo.yres <= 0)
+     {
+         vsinfo.xres = 1280;
+diff --git a/media_driver/linux/common/ddi/media_libva.cpp b/media_driver/linux/common/ddi/media_libva.cpp
+index 0f76f3f29..4e04bd7c8 100755
+--- a/media_driver/linux/common/ddi/media_libva.cpp
++++ b/media_driver/linux/common/ddi/media_libva.cpp
+@@ -36,7 +36,9 @@
+ #include <X11/Xutil.h>
+ #endif
+ 
++#if !defined(__HAIKU__)
+ #include <linux/fb.h>
++#endif
+ 
+ #include "media_libva.h"
+ 
+diff --git a/media_driver/linux/common/os/mos_context_specific.cpp b/media_driver/linux/common/os/mos_context_specific.cpp
+index 759fac495..3b41cadb4 100644
+--- a/media_driver/linux/common/os/mos_context_specific.cpp
++++ b/media_driver/linux/common/os/mos_context_specific.cpp
+@@ -34,7 +34,11 @@
+ 
+ #ifndef ANDROID
+ #include <sys/ipc.h>
++#if defined(__HAIKU__)
++#include "mos_shm_haiku.h"
++#else
+ #include <sys/shm.h>
++#endif
+ #include <sys/sem.h>
+ #include <sys/types.h>
+ #include <time.h>
+diff --git a/media_driver/linux/common/os/mos_os_specific.c b/media_driver/linux/common/os/mos_os_specific.c
+index 4b3345be7..531537759 100644
+--- a/media_driver/linux/common/os/mos_os_specific.c
++++ b/media_driver/linux/common/os/mos_os_specific.c
+@@ -51,7 +51,11 @@
+ 
+ #ifndef ANDROID
+ #include <sys/ipc.h>
++#if defined(__HAIKU__)
++#include "mos_shm_haiku.h"
++#else
+ #include <sys/shm.h>
++#endif
+ #include <sys/sem.h>
+ #include <sys/types.h>
+ #endif
+diff --git a/media_driver/media_top_cmake.cmake b/media_driver/media_top_cmake.cmake
+index 2dcd0fb40..f1b5073be 100755
+--- a/media_driver/media_top_cmake.cmake
++++ b/media_driver/media_top_cmake.cmake
+@@ -645,7 +645,8 @@ set_target_properties(${LIB_NAME_STATIC} PROPERTIES PREFIX "")
+ target_link_libraries(${LIB_NAME} ${MEDIA_GMM_INTERFACE_LIBS})
+ target_link_libraries(${LIB_NAME_STATIC} ${MEDIA_GMM_INTERFACE_LIBS})
+ 
+-set(MEDIA_LINK_EXTERNAL_LIBS "${PKG_PCIACCESS_LIBRARIES} m pthread dl")
++# (dlopen() is in libroot on Haiku: CMAKE_DL_LIBS is empty there)
++set(MEDIA_LINK_EXTERNAL_LIBS "${PKG_PCIACCESS_LIBRARIES} m pthread ${CMAKE_DL_LIBS}")
+ if(Backtrace_FOUND)
+     set(MEDIA_LINK_EXTERNAL_LIBS "${MEDIA_LINK_EXTERNAL_LIBS} ${Backtrace_LIBRARY}")
+ endif()
+diff --git a/media_softlet/linux/common/codec/ddi/dec/ddi_decode_functions.cpp b/media_softlet/linux/common/codec/ddi/dec/ddi_decode_functions.cpp
+index f185a0e0d..b63a30f4c 100644
+--- a/media_softlet/linux/common/codec/ddi/dec/ddi_decode_functions.cpp
++++ b/media_softlet/linux/common/codec/ddi/dec/ddi_decode_functions.cpp
+@@ -26,7 +26,9 @@
+ 
+ #include <sys/ioctl.h>
+ #include <fcntl.h>
++#if !defined(__HAIKU__)
+ #include <linux/fb.h>
++#endif
+ 
+ #include "ddi_decode_functions.h"
+ #include "media_libva_util_next.h"
+@@ -1240,6 +1242,11 @@ int32_t DdiDecodeFunctions::GetDisplayInfo(VADriverContextP ctx)
+ 
+     PDDI_MEDIA_CONTEXT mediaDrvCtx = GetMediaContext(ctx);
+     int32_t fd  = -1;
++#if defined(__HAIKU__)
++    /* Haiku has no Linux frame buffer device: the default size below */
++    struct { uint32_t xres, yres; } vsinfo = { 0, 0 };
++    (void)fd;
++#else
+     struct fb_var_screeninfo vsinfo;
+     vsinfo.xres = 0;
+     vsinfo.yres = 0;
+@@ -1258,6 +1265,7 @@ int32_t DdiDecodeFunctions::GetDisplayInfo(VADriverContextP ctx)
+         DDI_CODEC_NORMALMESSAGE("GetDisplayInfo: cannot open device!\n");
+     }
+ 
++#endif
+     if (vsinfo.xres <= 0 || vsinfo.yres <= 0)
+     {
+         vsinfo.xres = 1280;
+diff --git a/media_softlet/linux/common/os/i915/include/libdrm_macros.h b/media_softlet/linux/common/os/i915/include/libdrm_macros.h
+index a2c6111c1..f57592646 100644
+--- a/media_softlet/linux/common/os/i915/include/libdrm_macros.h
++++ b/media_softlet/linux/common/os/i915/include/libdrm_macros.h
+@@ -42,7 +42,29 @@
+ 
+ #include <sys/mman.h>
+ 
+-#if defined(ANDROID) && !defined(__LP64__)
++#if defined(__HAIKU__)
++
++#include <sys/types.h>
++
++/* Haiku cannot mmap() a device: buffer objects are mapped at the fake offset
++ * of GEM_MMAP_OFFSET (or GEM_MMAP_GTT) with DRM_HAIKU_IOCTL_MAP and unmapped
++ * by their address with DRM_HAIKU_IOCTL_UNMAP (xf86drm.c). */
++#if defined(__cplusplus)
++extern "C" {
++#endif
++void *mos_haiku_mmap(void *addr, size_t length, int prot, int flags, int fd,
++                     off_t offset);
++int mos_haiku_munmap(void *addr, size_t length);
++#if defined(__cplusplus)
++}
++#endif
++
++#  define drm_mmap(addr, length, prot, flags, fd, offset) \
++              mos_haiku_mmap(addr, length, prot, flags, fd, offset)
++#  define drm_munmap(addr, length) \
++              mos_haiku_munmap(addr, length)
++
++#elif defined(ANDROID) && !defined(__LP64__)
+ #include <errno.h> /* for EINVAL */
+ 
+ extern "C" void *__mmap2(void *, size_t, int, int, int, size_t);
+diff --git a/media_softlet/linux/common/os/i915/include/uapi/drm.h b/media_softlet/linux/common/os/i915/include/uapi/drm.h
+index c76325fc3..94cd536da 100644
+--- a/media_softlet/linux/common/os/i915/include/uapi/drm.h
++++ b/media_softlet/linux/common/os/i915/include/uapi/drm.h
+@@ -35,7 +35,61 @@
+ #ifndef _DRM_H_
+ #define _DRM_H_
+ 
+-#if   defined(__linux__)
++/* (before __linux__, which the media driver defines for all its builds) */
++#if defined(__HAIKU__)
++
++/* Haiku: the kernel driver is Linux's and decodes Linux's ioctl numbers;
++   Haiku's BSD <sys/ioccom.h> encodes them differently. */
++#include <stdint.h>
++#include <sys/types.h>
++typedef int8_t   __s8;
++typedef uint8_t  __u8;
++typedef int16_t  __s16;
++typedef uint16_t __u16;
++typedef int32_t  __s32;
++typedef uint32_t __u32;
++typedef int64_t  __s64;
++typedef uint64_t __u64;
++typedef size_t   __kernel_size_t;
++typedef unsigned int drm_handle_t;
++#ifndef __user
++#define __user
++#endif
++#ifndef _IOC_NRBITS
++#define _IOC_NRBITS	8
++#define _IOC_TYPEBITS	8
++#define _IOC_SIZEBITS	14
++#define _IOC_DIRBITS	2
++#define _IOC_NRMASK	((1 << _IOC_NRBITS) - 1)
++#define _IOC_TYPEMASK	((1 << _IOC_TYPEBITS) - 1)
++#define _IOC_SIZEMASK	((1 << _IOC_SIZEBITS) - 1)
++#define _IOC_DIRMASK	((1 << _IOC_DIRBITS) - 1)
++#define _IOC_NRSHIFT	0
++#define _IOC_TYPESHIFT	(_IOC_NRSHIFT + _IOC_NRBITS)
++#define _IOC_SIZESHIFT	(_IOC_TYPESHIFT + _IOC_TYPEBITS)
++#define _IOC_DIRSHIFT	(_IOC_SIZESHIFT + _IOC_SIZEBITS)
++#define _IOC_NONE	0U
++#define _IOC_WRITE	1U
++#define _IOC_READ	2U
++#define _IOC_DIR(nr)	(((nr) >> _IOC_DIRSHIFT) & _IOC_DIRMASK)
++#define _IOC_TYPE(nr)	(((nr) >> _IOC_TYPESHIFT) & _IOC_TYPEMASK)
++#define _IOC_NR(nr)	(((nr) >> _IOC_NRSHIFT) & _IOC_NRMASK)
++#define _IOC_SIZE(nr)	(((nr) >> _IOC_SIZESHIFT) & _IOC_SIZEMASK)
++#endif
++#undef _IOC
++#undef _IO
++#undef _IOR
++#undef _IOW
++#undef _IOWR
++#define _IOC(dir, type, nr, size) \
++	(((dir) << _IOC_DIRSHIFT) | ((type) << _IOC_TYPESHIFT) | \
++	 ((nr) << _IOC_NRSHIFT) | ((size) << _IOC_SIZESHIFT))
++#define _IO(type, nr)		_IOC(_IOC_NONE, (type), (nr), 0)
++#define _IOR(type, nr, t)	_IOC(_IOC_READ, (type), (nr), sizeof(t))
++#define _IOW(type, nr, t)	_IOC(_IOC_WRITE, (type), (nr), sizeof(t))
++#define _IOWR(type, nr, t)	_IOC(_IOC_READ | _IOC_WRITE, (type), (nr), sizeof(t))
++
++#elif defined(__linux__)
+ 
+ #include <linux/types.h>
+ #include <asm/ioctl.h>
+diff --git a/media_softlet/linux/common/os/i915/include/uapi/drm_haiku.h b/media_softlet/linux/common/os/i915/include/uapi/drm_haiku.h
+new file mode 100644
+index 000000000..dd10859ed
+--- /dev/null
++++ b/media_softlet/linux/common/os/i915/include/uapi/drm_haiku.h
+@@ -0,0 +1,38 @@
++/*
++ * Copyright 2026, air/OS. All rights reserved.
++ * Distributed under the terms of the MIT License.
++ */
++#ifndef _DRM_HAIKU_H
++#define _DRM_HAIKU_H
++
++/*	The part of libdrm's drm_haiku.h (the Haiku additions to the DRM device
++	interface of air/OS's DRM drivers) that the media driver uses.
++
++	Haiku cannot mmap() a device, so DRM_HAIKU_IOCTL_MAP maps a buffer
++	object at the fake offset the driver's GEM_MMAP_OFFSET (or GEM_MMAP_GTT)
++	ioctl returned into the calling team, as Linux's mmap() of the DRM file
++	would, and DRM_HAIKU_IOCTL_UNMAP undoes it. The area belongs to the team;
++	deleting it without UNMAP keeps the buffer referenced until the file is
++	closed. */
++
++#include "drm.h"
++
++struct drm_haiku_map {
++	__u64 offset;		/* in: fake offset from GEM_MMAP */
++	__u64 size;			/* in: bytes, page aligned */
++	__u32 flags;		/* in: DRM_HAIKU_MAP_WRITE */
++	__s32 area;			/* out: Haiku area_id */
++	__u64 address;		/* in: wanted address or 0; out: the address */
++};
++
++#define DRM_HAIKU_MAP_WRITE	0x1
++
++struct drm_haiku_unmap {
++	__u64 address;		/* in: address DRM_HAIKU_IOCTL_MAP returned */
++};
++
++/* 'd' 0xf0..0xff are free in the DRM core range */
++#define DRM_HAIKU_IOCTL_MAP		DRM_IOWR(0xf0, struct drm_haiku_map)
++#define DRM_HAIKU_IOCTL_UNMAP	DRM_IOW(0xf1, struct drm_haiku_unmap)
++
++#endif /* _DRM_HAIKU_H */
+diff --git a/media_softlet/linux/common/os/i915/xf86drm.c b/media_softlet/linux/common/os/i915/xf86drm.c
+index 9b2412c2d..dde575698 100644
+--- a/media_softlet/linux/common/os/i915/xf86drm.c
++++ b/media_softlet/linux/common/os/i915/xf86drm.c
+@@ -47,7 +47,9 @@
+ #include <signal.h>
+ #include <time.h>
+ #include <sys/types.h>
++#if !defined(__HAIKU__)
+ #include <sys/sysmacros.h>
++#endif
+ #include <sys/stat.h>
+ #define stat_t struct stat
+ #include <sys/ioctl.h>
+@@ -66,6 +68,11 @@
+ //#include "xf86drmCSC.h"
+ #include "libdrm_macros.h"
+ #include "i915_drm.h"
++#if defined(__HAIKU__)
++#include <OS.h>
++#include <pthread.h>
++#include "drm_haiku.h"
++#endif
+ 
+ #if defined(__FreeBSD__) || defined(__FreeBSD_kernel__) || defined(__DragonFly__)
+ #define DRM_MAJOR 145
+@@ -177,6 +184,81 @@ drmIoctl(int fd, unsigned long request, void *arg)
+ {
+     return mosdrmIoctl(fd,request,arg);
+ }
++
++#if defined(__HAIKU__)
++/* Haiku cannot mmap() a device (see libdrm_macros.h): the team's mappings of
++ * buffer objects, by address, as libdrm's drmHaikuMmap() keeps them. */
++struct mos_haiku_mapping {
++    struct mos_haiku_mapping *next;
++    void *address;
++    int fd;
++    area_id area;
++};
++
++static struct mos_haiku_mapping *mos_haiku_mappings;
++static pthread_mutex_t mos_haiku_mappings_lock = PTHREAD_MUTEX_INITIALIZER;
++
++void *mos_haiku_mmap(void *addr, size_t length, int prot, int flags, int fd,
++                     off_t offset)
++{
++    struct mos_haiku_mapping *mapping;
++    struct drm_haiku_map map;
++
++    mapping = (struct mos_haiku_mapping *)malloc(sizeof(*mapping));
++    if (mapping == nullptr) {
++        errno = ENOMEM;
++        return MAP_FAILED;
++    }
++    memset(&map, 0, sizeof(map));
++    map.offset = offset;
++    map.size = (length + B_PAGE_SIZE - 1) & ~(size_t)(B_PAGE_SIZE - 1);
++    map.flags = (prot & PROT_WRITE) ? DRM_HAIKU_MAP_WRITE : 0;
++    map.address = (flags & MAP_FIXED) ? (uintptr_t)addr : 0;
++    if (drmIoctl(fd, DRM_HAIKU_IOCTL_MAP, &map)) {
++        free(mapping);
++        return MAP_FAILED;
++    }
++    mapping->address = (void *)(uintptr_t)map.address;
++    mapping->fd = fd;
++    mapping->area = map.area;
++    pthread_mutex_lock(&mos_haiku_mappings_lock);
++    mapping->next = mos_haiku_mappings;
++    mos_haiku_mappings = mapping;
++    pthread_mutex_unlock(&mos_haiku_mappings_lock);
++    return mapping->address;
++}
++
++int mos_haiku_munmap(void *addr, size_t length)
++{
++    struct mos_haiku_mapping **link, *mapping = nullptr;
++    struct drm_haiku_unmap unmap;
++
++    pthread_mutex_lock(&mos_haiku_mappings_lock);
++    for (link = &mos_haiku_mappings; *link != nullptr; link = &(*link)->next) {
++        if ((*link)->address == addr) {
++            mapping = *link;
++            *link = mapping->next;
++            break;
++        }
++    }
++    pthread_mutex_unlock(&mos_haiku_mappings_lock);
++    if (mapping == nullptr)
++        return munmap(addr, length);
++
++    memset(&unmap, 0, sizeof(unmap));
++    unmap.address = (uintptr_t)addr;
++    if (drmIoctl(mapping->fd, DRM_HAIKU_IOCTL_UNMAP, &unmap)) {
++        /* the file was closed (and its mappings with it) or is another one
++         * by now: the area is the team's to delete */
++        area_info info;
++        if (get_area_info(mapping->area, &info) == B_OK
++            && info.address == addr)
++            delete_area(mapping->area);
++    }
++    free(mapping);
++    return 0;
++}
++#endif /* __HAIKU__ */
+ #if defined(__cplusplus)
+ }
+ #endif
+diff --git a/media_softlet/linux/common/os/mos_context_specific_next.cpp b/media_softlet/linux/common/os/mos_context_specific_next.cpp
+index 41980b289..e1e8422c9 100644
+--- a/media_softlet/linux/common/os/mos_context_specific_next.cpp
++++ b/media_softlet/linux/common/os/mos_context_specific_next.cpp
+@@ -34,7 +34,11 @@
+ #include <stdlib.h>
+ 
+ #include <sys/ipc.h>
++#if defined(__HAIKU__)
++#include "mos_shm_haiku.h"
++#else
+ #include <sys/shm.h>
++#endif
+ #include <sys/sem.h>
+ #include <sys/types.h>
+ #include <time.h>
+diff --git a/media_softlet/linux/common/os/mos_os_specific_next.cpp b/media_softlet/linux/common/os/mos_os_specific_next.cpp
+index fc62c4981..b2dc99cb2 100644
+--- a/media_softlet/linux/common/os/mos_os_specific_next.cpp
++++ b/media_softlet/linux/common/os/mos_os_specific_next.cpp
+@@ -30,7 +30,11 @@
+ #include <stdlib.h>
+ 
+ #include <sys/ipc.h>
++#if defined(__HAIKU__)
++#include "mos_shm_haiku.h"
++#else
+ #include <sys/shm.h>
++#endif
+ #include <sys/sem.h>
+ #include <sys/types.h>
+ 
+diff --git a/media_softlet/linux/common/os/xe/include/dma-buf.h b/media_softlet/linux/common/os/xe/include/dma-buf.h
+index 5a6fda66d..7579587c0 100644
+--- a/media_softlet/linux/common/os/xe/include/dma-buf.h
++++ b/media_softlet/linux/common/os/xe/include/dma-buf.h
+@@ -20,7 +20,11 @@
+ #ifndef _DMA_BUF_UAPI_H_
+ #define _DMA_BUF_UAPI_H_
+ 
++#if defined(__HAIKU__)
++#include "drm.h"	/* the __u types and Linux's ioctl numbers */
++#else
+ #include <linux/types.h>
++#endif
+ 
+ /**
+  * struct dma_buf_sync - Synchronize with CPU access.
+diff --git a/media_softlet/linux/common/os/xe/mos_bufmgr_xe.c b/media_softlet/linux/common/os/xe/mos_bufmgr_xe.c
+index ce991b0b5..7203cff18 100644
+--- a/media_softlet/linux/common/os/xe/mos_bufmgr_xe.c
++++ b/media_softlet/linux/common/os/xe/mos_bufmgr_xe.c
+@@ -37,7 +37,9 @@
+ #include <unistd.h>
+ #include <sys/wait.h>
+ #include <sys/types.h>
++#if !defined(__HAIKU__)
+ #include <sys/syscall.h>
++#endif
+ #include <sys/utsname.h>
+ #include <termios.h>
+ #ifndef ETIME
+-- 
+2.53.0
+

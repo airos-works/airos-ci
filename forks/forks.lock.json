@@ -201,7 +201,7 @@
     "base": "2.24.1",
     "base_commit": "2.24.1",
     "branch": "airos-2.24.1",
-    "commit": "52562bdacb096b79a025b7d2ba6fba79c5a7b52f",
+    "commit": "3aeda1a437561e07341db560b9de27b5e59958b0",
     "repo": "libva",
     "upstream": "https://github.com/intel/libva.git",
     "url": "https://github.com/airos-works/libva.git"

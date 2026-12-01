@@ -1,0 +1,119 @@
+From 0a65fc11a301fa226e547e5d8ede107c03319955 Mon Sep 17 00:00:00 2001
+From: Justin Gasper <jmgasper@gmail.com>
+Date: Wed, 2 Dec 2026 10:23:39 +1100
+Subject: [PATCH] Haiku: the AUX table in a buffer object of the driver's own
+
+On Gen 12 (Tiger Lake ...) the driver keeps the AUX translation table of
+compressed surfaces in a userptr buffer over memory it malloc()s. i915_drm
+wires a userptr buffer's pages with lock_memory_etc() until the buffer is
+freed, and the allocator's munmap() of other memory in the same area can
+split that area under the wired range; unwiring the pages afterwards then
+fails in the kernel (suspected cause of the X12's hangs in vaTerminate()).
+On Haiku the table is by default a GEM buffer the driver maps for GMM to
+write, as its other buffers, so decoding makes no userptr buffer at all;
+IHD_HAIKU_AUX_USERPTR=1 keeps the userptr buffer (for checking a kernel
+fix).
+
+Not yet run on hardware.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../linux/common/os/mos_auxtable_mgr.cpp      | 68 +++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+
+diff --git a/media_softlet/linux/common/os/mos_auxtable_mgr.cpp b/media_softlet/linux/common/os/mos_auxtable_mgr.cpp
+index 1cfc6fa01..b70ded35e 100644
+--- a/media_softlet/linux/common/os/mos_auxtable_mgr.cpp
++++ b/media_softlet/linux/common/os/mos_auxtable_mgr.cpp
+@@ -26,6 +26,28 @@
+ 
+ #include "mos_auxtable_mgr.h"
+ #include "mos_utilities.h"
++#if defined(__HAIKU__)
++#include <stdlib.h>
++#include <string.h>
++#endif
++
++#if defined(__HAIKU__)
++//!
++//! \brief  Whether the AUX table is a userptr buffer over malloc()ed memory, as
++//!         on Linux (IHD_HAIKU_AUX_USERPTR=1), or a buffer object of the
++//!         driver's own (the default on Haiku, see AllocateCb())
++//!
++static bool AuxTableInUserMemory()
++{
++    static int inUserMemory = -1;
++    if (inUserMemory < 0)
++    {
++        const char *value = getenv("IHD_HAIKU_AUX_USERPTR");
++        inUserMemory = (value != nullptr && value[0] != '\0' && strcmp(value, "0") != 0) ? 1 : 0;
++    }
++    return inUserMemory == 1;
++}
++#endif
+ 
+ //!
+ //! \brief  Implementation of device callback for GMM PageTableMgr to allocate page table BO
+@@ -57,6 +79,42 @@ static int AllocateCb(void *bufMgr, size_t size, size_t alignment, void **bo, vo
+         return -EINVAL;
+ 
+     bm = (MOS_BUFMGR *)bufMgr;
++#if defined(__HAIKU__)
++    // Haiku: a buffer object of the driver's own, mapped for GMM to write
++    // the table, instead of a userptr buffer over malloc()ed memory.
++    // i915_drm wires a userptr buffer's pages with lock_memory_etc() until
++    // the buffer is freed, and malloc()'s munmap() of other memory in the
++    // same area can split the area under the wired range (suspected cause
++    // of the X12's hangs in vaTerminate()). IHD_HAIKU_AUX_USERPTR=1 keeps
++    // the userptr buffer.
++    if (!AuxTableInUserMemory())
++    {
++        struct mos_drm_bo_alloc alloc;
++        alloc.name         = "GmmAuxPageTable";
++        alloc.size         = size;
++        alloc.alignment    = alignment;
++        alloc.ext.mem_type = MOS_MEMPOOL_VIDEOMEMORY;
++        lbo = mos_bo_alloc(bm, &alloc);
++        if (lbo == nullptr)
++        {
++            return -ENOMEM;
++        }
++        if (mos_bo_map(lbo, 1) != 0 || lbo->virt == nullptr)
++        {
++            mos_bo_unreference(lbo);
++            return -ENOMEM;
++        }
++        MOS_ZeroMemory(lbo->virt, size);
++
++        mos_bo_set_softpin(lbo);
++
++        *bo = lbo;
++        *cpuAddr = lbo->virt;
++        *gpuAddr = (uint64_t)lbo->offset64;
++
++        return 0;
++    }
++#endif
+     userptr = MOS_AlignedAllocMemory(size, alignment);
+     if (userptr == nullptr)
+         return -ENOMEM;
+@@ -100,6 +158,16 @@ static void DeallocateCb(void *bo)
+         void* virt = lbo->virt;
+ 
+         mos_bo_wait_rendering(lbo);
++#if defined(__HAIKU__)
++        if (!AuxTableInUserMemory())
++        {
++            // the mapping of the driver's own buffer (AllocateCb()) goes
++            // with it
++            mos_bo_unmap(lbo);
++            mos_bo_unreference(lbo);
++            return;
++        }
++#endif
+         mos_bo_unreference(lbo);
+         if (virt)
+         {
+-- 
+2.53.0
+

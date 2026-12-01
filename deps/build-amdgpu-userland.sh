@@ -28,9 +28,16 @@
 #                           NVK on nvidia_rm (deps/build-nvk.sh), which has
 #                           Mesa's name
 #   intel-vaapi-driver      airos-works/intel-vaapi-driver airos: i965, the
-#                           VA-API driver of Intel GPUs up to Comet Lake on
-#                           i915_drm (decoding and encoding; libva takes it
-#                           for "i915" after iHD, which is not built)
+#                           VA-API driver of Intel GPUs up to Gen 9 (Skylake
+#                           to Coffee Lake, Gemini Lake) on i915_drm
+#                           (decoding and encoding)
+#   gmmlib, media-driver    airos-works/gmmlib and airos-works/media-driver
+#                           airos: iHD, the VA-API driver of the later Intel
+#                           GPUs (Ice Lake, Tiger Lake, Alder Lake ...) on
+#                           i915_drm, and its graphics memory library
+#                           libigdgmm; libva (airos-2.24.1) takes i965 first
+#                           for the GPUs in i965's PCI ID list, iHD first for
+#                           all others
 #   FFmpeg (static)         airos-works/ffmpeg airos-6.1.6, H.264, HEVC, VP9 and
 #                           AV1 with VA-API only, for the amdgpu_va media add-on
 #   in-process Wayland      airos-works/wayland-server airos: X547's server with
@@ -85,6 +92,8 @@ fork_checkout libva "$W/libva"; VA_COMMIT=$FORK_COMMIT
 fork_checkout libglvnd "$W/libglvnd"; GLVND_COMMIT=$FORK_COMMIT
 fork_checkout mesa-amdgpu "$W/mesa"; MESA_COMMIT=$FORK_COMMIT
 fork_checkout intel-vaapi-driver "$W/intel-vaapi-driver"; I965_COMMIT=$FORK_COMMIT
+fork_checkout gmmlib "$W/gmmlib"; GMM_COMMIT=$FORK_COMMIT
+fork_checkout media-driver "$W/media-driver"; IHD_COMMIT=$FORK_COMMIT
 fork_checkout ffmpeg "$W/ffmpeg"; FFMPEG_COMMIT=$FORK_COMMIT
 fork_checkout wayland-server "$W/wayland-server"; WLS_COMMIT=$FORK_COMMIT
 
@@ -106,9 +115,11 @@ fi
 AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK "$AIROS_CI/deps/haikuports.py" fetch --no-deps x86_64 \
 	"${HAIKUPORTS[@]}" | xargs -n1 basename > "$W/haikuports.txt"
 key=$(cat "$0" "$W/haikuports.txt" <(printf '%s\n' "$DRM_COMMIT" "$VA_COMMIT" "$GLVND_COMMIT" \
-	"$MESA_COMMIT" "$FFMPEG_COMMIT" "$WLS_COMMIT" "$I965_COMMIT") | sha256sum | cut -c1-16)
+	"$MESA_COMMIT" "$FFMPEG_COMMIT" "$WLS_COMMIT" "$I965_COMMIT" "$GMM_COMMIT" "$IHD_COMMIT") \
+	| sha256sum | cut -c1-16)
 if [[ ${FORCE:-0} != 1 && ${CLEAN:-0} != 1 && -f $OUT/key && $(cat "$OUT/key") == "$key" \
-		&& -f $OUT/root/lib/libEGL_mesa.so.0 && -f $OUT/addon/lib/libavcodec.a ]]; then
+		&& -f $OUT/root/lib/libEGL_mesa.so.0 && -f $OUT/root/lib/dri/iHD_drv_video.so \
+		&& -f $OUT/addon/lib/libavcodec.a ]]; then
 	echo "GPU user land unchanged ($key): $OUT"
 	exit 0
 fi
@@ -240,6 +251,22 @@ cat > "$W/native.ini" <<EOF
 [built-in options]
 pkg_config_path = ['$HOSTPC']
 EOF
+# CMake (gmmlib, media-driver): the same compiler and sysroot
+cat > "$W/toolchain.cmake" <<EOF
+set(CMAKE_SYSTEM_NAME Haiku)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(CMAKE_SYSROOT $GLROOT)
+set(CMAKE_C_COMPILER ${CROSS}gcc)
+set(CMAKE_CXX_COMPILER ${CROSS}g++)
+set(CMAKE_AR ${CROSS}ar CACHE FILEPATH "")
+set(CMAKE_RANLIB ${CROSS}ranlib CACHE FILEPATH "")
+set(CMAKE_STRIP ${CROSS}strip CACHE FILEPATH "")
+set(CMAKE_FIND_ROOT_PATH $GLROOT)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+EOF
 # FFmpeg's configure: pkg-config of the sysroot. Meson: the cross file's
 # pkg_config_libdir and sys_root for Haiku, the native file's
 # pkg_config_path (wayland-scanner) for this machine.
@@ -272,6 +299,27 @@ meson_build() {
 	DESTDIR=$GLROOT mcross meson install -C "$W/build-$name" --no-rebuild > /dev/null
 }
 
+# cmake_build NAME SOURCE CFLAGS LDFLAGS OPTION...: the same with CMake (and
+# Ninja). gmmlib puts its pkg-config file in lib/pkgconfig.
+cmake_build() {
+	local name=$1 source=$2 cflags="$TLS $3" ldflags="-specs=$UNWIND_SPECS $4"
+	shift 4
+	note "$name"
+	rm -rf "$W/build-$name"
+	cross env PKG_CONFIG_LIBDIR="$np/lib/pkgconfig:$PCDIRS" cmake -S "$source" -B "$W/build-$name" \
+		-G Ninja -DCMAKE_TOOLCHAIN_FILE="$W/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=$PREFIX -DCMAKE_INSTALL_LIBDIR=lib \
+		-DCMAKE_INSTALL_INCLUDEDIR=develop/headers -DCMAKE_INSTALL_DATADIR=data \
+		-DCMAKE_C_FLAGS="$cflags" -DCMAKE_CXX_FLAGS="$cflags" \
+		-DCMAKE_SHARED_LINKER_FLAGS="$ldflags" "$@" \
+		> "$W/$name-configure.log" 2>&1 \
+		|| { tail -40 "$W/$name-configure.log"; die "$name configure failed ($W/$name-configure.log)"; }
+	cross ninja -C "$W/build-$name" -j"$JOBS" > "$W/$name-build.log" 2>&1 \
+		|| { grep -m5 -B2 -A12 -E 'error|Error' "$W/$name-build.log"; die "$name build failed ($W/$name-build.log)"; }
+	DESTDIR=$INSTALL cross cmake --install "$W/build-$name" > /dev/null
+	DESTDIR=$GLROOT cross cmake --install "$W/build-$name" > /dev/null
+}
+
 meson_build libdrm "$W/libdrm" "" "$RPATH" --wrap-mode=nofallback \
 	-Damdgpu=enabled -Dradeon=disabled -Dintel=enabled -Dnouveau=enabled \
 	-Dvmwgfx=disabled -Domap=disabled -Dexynos=disabled -Dfreedreno=disabled \
@@ -286,6 +334,16 @@ meson_build libva "$W/libva" "$POSITIVE" "$MAPPER" --wrap-mode=nofallback \
 meson_build intel-vaapi-driver "$W/intel-vaapi-driver" "$POSITIVE" "$MAPPER" --wrap-mode=nofallback \
 	-Dwith_x11=no -Dwith_wayland=no -Denable_hybrid_codec=false -Denable_tests=false \
 	-Ddriverdir=$PREFIX/lib/dri
+
+# iHD (media-driver) and gmmlib, into lib/dri beside i965: the full build
+# (Intel's closed-source shader kernels besides the open ones, as most Linux
+# distributions ship it) without the C for Media runtime (cmrtlib), and
+# without Broadwell (Gen 8) and the GPUs only Intel's xe kernel driver
+# drives (Lunar Lake and later), which i915_drm does not take
+cmake_build gmmlib "$W/gmmlib" "" "$RPATH" -DRUN_TEST_SUITE=OFF
+cmake_build media-driver "$W/media-driver" "$POSITIVE" "$MAPPER" -DLIBVA_DRIVERS_PATH=$PREFIX/lib/dri \
+	-DBUILD_CMRTLIB=OFF -DMEDIA_RUN_TEST_SUITE=OFF -DMEDIA_BUILD_FATAL_WARNINGS=OFF \
+	-DGEN8=OFF -DLNL=OFF -DBMG=OFF -DPTL=OFF -DNVL=OFF -DCRI=OFF
 
 meson_build libglvnd "$W/libglvnd" "" "" --wrap-mode=nofallback -Dx11=disabled -Dglx=disabled -Dhgl=true \
 	-Dgles1=false -Dgles2=true -Degl=true
@@ -374,11 +432,12 @@ for lib in libGL.so.1 libEGL.so.1 libGLESv2.so.2 libEGL_mesa.so.0 libvulkan_rade
 		libvulkan_nouveau_drm.so libvulkan_intel.so libdrm.so.2 libdrm_amdgpu.so.1 \
 		libdrm_nouveau.so.2 libdrm_intel.so.1 libva.so.2 libva-drm.so.2 \
 		dri/radeonsi_drv_video.so dri/nouveau_drv_video.so dri/i965_drv_video.so \
-		wayland-server-inproc.so; do
+		dri/iHD_drv_video.so libigdgmm.so.12 wayland-server-inproc.so; do
 	[[ -e $root/lib/$lib ]] || die "no $lib"
 done
-printf 'libdrm %s\nlibva %s\nlibglvnd %s\nmesa %s\nintel-vaapi-driver %s\nffmpeg %s\nwayland-server %s\nllvm %s\nrust %s\n' \
-	"$DRM_COMMIT" "$VA_COMMIT" "$GLVND_COMMIT" "$MESA_COMMIT" "$I965_COMMIT" "$FFMPEG_COMMIT" "$WLS_COMMIT" \
+printf 'libdrm %s\nlibva %s\nlibglvnd %s\nmesa %s\nintel-vaapi-driver %s\ngmmlib %s\nmedia-driver %s\nffmpeg %s\nwayland-server %s\nllvm %s\nrust %s\n' \
+	"$DRM_COMMIT" "$VA_COMMIT" "$GLVND_COMMIT" "$MESA_COMMIT" "$I965_COMMIT" "$GMM_COMMIT" "$IHD_COMMIT" \
+	"$FFMPEG_COMMIT" "$WLS_COMMIT" \
 	"$llvm_version" "$(rustc --version)" > "$W/sources.txt"
 rsync -rlc --chmod=g+rwX --delete "$root/" "$OUT/root/"
 rsync -rlc --chmod=g+rwX --delete "$ADDON/" "$OUT/addon/"

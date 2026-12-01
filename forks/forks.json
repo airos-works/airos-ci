@@ -898,7 +898,7 @@
       "base": "2.24.1",
       "branch": "airos-2.24.1",
       "upstream": "https://github.com/intel/libva.git",
-      "origin": "libva 2.24.1 with a Haiku change (thread IDs for tracing), developed on the X399 (src/forks/libva) and pushed as it is",
+      "origin": "libva 2.24.1 with Haiku changes (thread IDs for tracing; i965 first for the Intel GPUs it knows, iHD for the later ones), developed on the X399 (src/forks/libva) and pushed as it is",
       "used_by": "x86_64 images: libva and libva-drm of the AMD GPU user land, and the amdgpu_va (amduvd) media add-on (deps/build-amdgpu-userland.sh)"
     },
     {
@@ -914,7 +914,41 @@
           "message": "Haiku: i965 on i915_drm"
         }
       ],
-      "used_by": "x86_64 images: i965, the VA-API driver of Intel GPUs (Gen 9 to Comet Lake) on i915_drm, in the GPU user land (deps/build-amdgpu-userland.sh)"
+      "used_by": "x86_64 images: i965, the VA-API driver of Intel GPUs (Gen 9: Skylake to Coffee Lake, Gemini Lake) on i915_drm, in the GPU user land (deps/build-amdgpu-userland.sh); libva takes it first for the GPUs in its PCI ID list"
+    },
+    {
+      "name": "gmmlib",
+      "wave": 5,
+      "create": "fork",
+      "github": "intel/gmmlib",
+      "base": "intel-gmmlib-22.10.2",
+      "branch": "airos",
+      "patches": [
+        {
+          "from": "ci:forks/patches/gmmlib-haiku.patch",
+          "message": "Haiku: build as on Linux"
+        }
+      ],
+      "used_by": "x86_64 images: libigdgmm, the graphics memory library of iHD (media-driver), in the GPU user land (deps/build-amdgpu-userland.sh)"
+    },
+    {
+      "name": "media-driver",
+      "wave": 5,
+      "create": "fork",
+      "github": "intel/media-driver",
+      "base": "intel-media-26.4.3",
+      "branch": "airos",
+      "patches": [
+        {
+          "from": "ci:forks/patches/media-driver-haiku.patch",
+          "message": "Haiku: iHD on i915_drm"
+        },
+        {
+          "from": "ci:forks/patches/media-driver-haiku-aux-table.patch",
+          "message": "Haiku: the AUX table in a buffer object of the driver's own"
+        }
+      ],
+      "used_by": "x86_64 images: iHD, the VA-API driver of Intel GPUs from Ice Lake (Gen 11) on, on i915_drm, in the GPU user land (deps/build-amdgpu-userland.sh); libva takes i965 first for the GPUs i965 knows"
     },
     {
       "name": "mesa-amdgpu",
