@@ -71,7 +71,10 @@ esac
 trap 'kill "$lock_pid" 2>/dev/null || true; wait "$lock_pid" 2>/dev/null || true' EXIT
 
 # pull [RSYNC OPTIONS] PATH...: directories under $AIROS_ROOT, as they are
-# there (a path that does not exist there is skipped, and removed here).
+# there. Every PATH must exist there: rrsync refuses the whole read when one
+# does not ("post-realpath open failed (race detected)", since the rsync
+# 3.5.2+ds1-2ubuntu0.26.04.1 update of 2 December 2026), whatever
+# --ignore-missing-args says.
 pull() {
 	local options=() sources=() path
 	while [[ ${1:-} == -* ]]; do options+=("$1"); shift; done
@@ -89,7 +92,11 @@ pull() {
 air_sdk() {
 	local arch=$1
 	rm -f "$AIROS_SDK/.mirrored-$arch"
-	pull "$AIROS_SDK/$arch" "$AIROS_ROOT/gl/$arch" "$AIROS_ROOT/gl/$arch-mesa" "$AIROS_TOOLCHAIN/bin"
+	# Summit's private Mesa (deps/build-gl-private.sh) for x86_64 air/OS
+	# alone: arm64 air/OS has the image's GL stack.
+	local gl=("$AIROS_ROOT/gl/$arch")
+	[[ $arch != x86_64 ]] || gl+=("$AIROS_ROOT/gl/$arch-mesa")
+	pull "$AIROS_SDK/$arch" "${gl[@]}" "$AIROS_TOOLCHAIN/bin"
 	[[ -f $AIROS_SDK/$arch/env.sh ]] || die "$FROM has no $arch SDK"
 	(
 		. "$AIROS_SDK/$arch/env.sh"
