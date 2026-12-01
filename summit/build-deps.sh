@@ -175,6 +175,10 @@ r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): it
 		fetch_verified "$SOURCE_URL" "$SOURCE_SHA256" "$tarball"
 		rm -rf _src && mkdir _src && tar -xzf "$tarball" -C _src --strip-components=1 && cd _src
 		patch -s -p1 < "$AIROS_CI/deps/recipes/patches/openssl-$VERSION.patchset"
+		# No SIGILL probing of the CPU's features: stock Haiku's arm64 kernel
+		# panics at an undefined instruction (Summit's first start took the
+		# machine down in _armv8_sm3_probe); NEON only.
+		patch -s -p1 < "$AIROS_CI/summit/patches/openssl-stock-haiku-armcap.patch"
 		case $ARCH in arm64) target=haiku-aarch64 ;; x86_64) target=haiku-x86_64 ;; esac
 		./Configure "$target" shared no-tests no-docs --prefix="$P" --libdir=lib \
 			--openssldir=/boot/system/data/ssl
@@ -490,7 +494,8 @@ for name in "${ORDER[@]}"; do
 	elif [[ $name == openssl ]] && ((OWN_OPENSSL)); then
 		# the recipe's tarball and patches
 		FORK_COMMIT=own-$(cat "$AIROS_CI/deps/recipes/openssl.sh" \
-			"$AIROS_CI"/deps/recipes/patches/openssl-*.patchset | sha256sum | cut -c1-16)
+			"$AIROS_CI"/deps/recipes/patches/openssl-*.patchset \
+			"$AIROS_CI/summit/patches/openssl-stock-haiku-armcap.patch" | sha256sum | cut -c1-16)
 	elif [[ $name == openssl ]]; then
 		# the image's OpenSSL, by content
 		FORK_COMMIT=deps-$(cat "$DEPS"/lib/libssl.so.3 "$DEPS"/lib/libcrypto.so.3 \

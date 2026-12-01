@@ -1,0 +1,23 @@
+diff --git a/crypto/armcap.c b/crypto/armcap.c
+index 75df0c0..4a1e294 100644
+--- a/crypto/armcap.c
++++ b/crypto/armcap.c
+@@ -271,6 +271,18 @@ void OPENSSL_cpuid_setup(void)
+         return;
+     }
+ 
++#if defined(__HAIKU__) && defined(__aarch64__)
++    /*
++     * Stock Haiku's arm64 kernel (hrev60523) panics when a program runs an
++     * instruction the CPU lacks ("unhandled exception: 0"), so the SIGILL
++     * probes below would take the whole machine down at the first program
++     * that loads libcrypto. Haiku has no getauxval(): use what every
++     * ARMv8-A CPU has, NEON, unless OPENSSL_armcap says otherwise.
++     */
++    OPENSSL_armcap_P = ARMV7_NEON;
++    return;
++#endif
++
+ #if defined(__APPLE__)
+ #if !defined(__aarch64__)
+     /*
