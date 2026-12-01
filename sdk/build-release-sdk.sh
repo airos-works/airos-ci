@@ -79,6 +79,7 @@ case $ARCH-$RELEASE in
 			libavif1.0_devel libexecinfo_devel scintilla scintilla_devel lexilla lexilla_devel)
 		BOOTSTRAP=()
 		COMPAT=()
+		PACKAGE_COMPRESSION=
 		;;
 	arm64-r1beta6)
 		# The arm64 nightly of hrev60523 (1 December 2026), commit f6c71a238a
@@ -101,6 +102,9 @@ case $ARCH-$RELEASE in
 		# The nightly is Haiku's minimum image: no Media Kit or Game Kit
 		# (libmedia.so, libgame.so; haiku_devel has their headers only).
 		COMPAT=(libmedia.so libgame.so)
+		# Nor zstd: its package kit and packagefs read zlib packages only
+		# ("Operation not supported" for the zstd ones air/OS's tool makes).
+		PACKAGE_COMPRESSION=zlib
 		;;
 	*) die "no release $RELEASE for $ARCH" ;;
 esac
@@ -328,6 +332,9 @@ TOOLS=$BASE_TOOLS
 ATTRS=$ATTRS
 MIMEDB=$MIMEDB
 UNWIND_SPECS=$SDK/shared-unwinder.specs
+# Compression of the packages made for it (empty: the package tool's
+# default, zstd; zlib for a system that cannot read zstd packages)
+HAIKU_PACKAGE_COMPRESSION=$PACKAGE_COMPRESSION
 # Haiku libraries the image lacks, which programs carry (empty: none)
 COMPAT_LIBS=$( [[ ${#COMPAT[@]} == 0 ]] || echo "$SDK/compat/lib")
 EOF

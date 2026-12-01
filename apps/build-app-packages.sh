@@ -433,7 +433,10 @@ finish_package() {
 	# 2026-10-14 and verify_package refused the package. What staging added
 	# (resattr, mimeset) is newer than the stage.
 	[[ ! -e $STAGE.began ]] || purge_stale_attributes "$STAGE.began"
-	"$TOOLS/package/package" create -q -C "$STAGE" "$file"
+	# A stock Haiku SDK may name the compression its system reads (arm64
+	# Haiku: zlib; sdk/build-release-sdk.sh HAIKU_PACKAGE_COMPRESSION).
+	"$TOOLS/package/package" create -q ${HAIKU_PACKAGE_COMPRESSION:+-z "$HAIKU_PACKAGE_COMPRESSION"} \
+		-C "$STAGE" "$file"
 	verify_package "$file"
 	store_symbols "$name" "$version"
 	echo "package:  $file"
