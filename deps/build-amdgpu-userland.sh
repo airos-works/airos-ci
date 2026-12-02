@@ -38,8 +38,9 @@
 #                           libigdgmm; libva (airos-2.24.1) takes i965 first
 #                           for the GPUs in i965's PCI ID list, iHD first for
 #                           all others
-#   FFmpeg (static)         airos-works/ffmpeg airos-6.1.6, H.264, HEVC, VP9 and
-#                           AV1 with VA-API only, for the amdgpu_va media add-on
+#   FFmpeg (static)         airos-works/ffmpeg airos-6.1.6, H.264, HEVC, VP9,
+#                           AV1, MPEG-2 and VC-1 with VA-API only, for the
+#                           amdgpu_va media add-on
 #   in-process Wayland      airos-works/wayland-server airos: X547's server with
 #   server                  the desktop's scale for GTK, Firefox and Vulkan
 #                           windows; ahead of HaikuPorts' wayland_server in
@@ -377,11 +378,13 @@ mkdir -p "$W/build-ffmpeg"
 	--enable-static --disable-shared --enable-pic --disable-programs --disable-doc \
 	--disable-avdevice --disable-avformat --disable-avfilter --disable-swresample \
 	--disable-swscale --disable-network --disable-autodetect --disable-everything \
-	--enable-decoder=h264,hevc,vp9,av1 --enable-parser=h264,hevc,vp9,av1 \
-	--enable-hwaccel=h264_vaapi,hevc_vaapi,vp9_vaapi,av1_vaapi --enable-vaapi \
+	--enable-decoder=h264,hevc,vp9,av1,mpeg2video,vc1 \
+	--enable-parser=h264,hevc,vp9,av1,mpegvideo,vc1 \
+	--enable-hwaccel=h264_vaapi,hevc_vaapi,vp9_vaapi,av1_vaapi,mpeg2_vaapi,vc1_vaapi \
+	--enable-vaapi \
 	> "$W/ffmpeg-configure.log" 2>&1) \
 	|| { tail -30 "$W/ffmpeg-configure.log"; die "FFmpeg configure failed ($W/ffmpeg-configure.log)"; }
-for hwaccel in H264 HEVC VP9 AV1; do
+for hwaccel in H264 HEVC VP9 AV1 MPEG2 VC1; do
 	grep -q "^CONFIG_${hwaccel}_VAAPI_HWACCEL=yes" "$W/build-ffmpeg/ffbuild/config.mak" \
 		|| die "FFmpeg was configured without $hwaccel on VA-API"
 done
