@@ -226,6 +226,11 @@ engine for stock Haiku carries every library it needs that the image lacks
     unpacks the Linux cross compiler and OpenSSL host headers from the
     checksum-pinned `sdk/cubie-host.lock.json`, without replacing the host’s
     Haiku multilib tools or requiring root.
+  - Apple M1 (iMac): Mesa asahi (`mesa-asahi`, branch `airos-25.3.6-asahi`,
+    with its host `asahi_clc`) as an EGL vendor of its own
+    (`image-inputs/arm64/apple-agx`, `AIROS_CI_APPLE_AGX`), for the Haiku
+    tree's Apple image (`@apple-airos`, `tools/apple-silicon`), which is built
+    outside CI from these inputs; no CI image carries it.
 - arm64: ICU 74 (`icu74`) and ncurses 6.6 (`ncurses6`) built by CI
   (`deps/recipes/icu74.sh`, `ncurses6.sh`) in place of the arm64 repository's
   bootstrap builds, whose `libicuuc`, `libicui18n`, `libicuio` and
@@ -421,7 +426,7 @@ and `images/smoke-test.sh` record each build in `/data2/airos/builds`
 | `sdk/build-release-sdk.sh ARCH RELEASE` | the SDK of a stock Haiku release (`x86_64 r1beta6`; `arm64 r1beta6`: a pinned arm64 nightly) from the release's own packages. Writes `/data1/airos/sdk/ARCH-RELEASE` |
 | `deps/build-deps.sh ARCH` | arm64: the app libraries from the forks (`deps/recipes/`) as `airos_*` packages, and libpng, FreeType and the translators' picture libraries as HaikuPorts' `libpng16`, `freetype`, `libjpeg_turbo`, ... and their `_devel` packages (also run by each arm64 image build). x86_64: HaikuPorts packages (`deps/haikuports.py`) |
 | `deps/build-firmware.sh` | firmware packages and image inputs, checked against pinned hashes |
-| `deps/build-gl.sh` | arm64 GL: Mesa Panfrost (ROCK 5), V3D and V3DV (Pi), libglvnd, GLU, GLTeapot, GLInfo and Terminal's OpenGL renderer (`system/non-packaged/add-ons/Terminal`; Haiku builds it only with its mesa build feature, which arm64 lacks); run by every ROCK 5 and Pi image build |
+| `deps/build-gl.sh` | arm64 GL: Mesa Panfrost (ROCK 5), V3D and V3DV (Pi), asahi (Apple M1, staged for the Haiku tree's Apple image only), libglvnd, GLU, GLTeapot, GLInfo and Terminal's OpenGL renderer (`system/non-packaged/add-ons/Terminal`; Haiku builds it only with its mesa build feature, which arm64 lacks); run by every ROCK 5 and Pi image build |
 | `deps/build-gl-private.sh [ARCH]` | the private GL stack of Summit's engine where the system has no EGL: libglvnd and Mesa, x86_64 with llvmpipe, softpipe and zink; with `AIROS_TARGET=r1beta6`, against that release (arm64: softpipe only) |
 | `deps/build-nvidia.sh` | x86_64 NVIDIA: `nvidia_rm`, `nvidia_rm_modeset`, the accelerant, the NVDEC media add-on |
 | `deps/build-amdgpu.sh` | x86_64 AMD: the `amdgpu_drm` and `amdgpu_firmwares` packages, the `amduvd` media add-on, the image's AMD user land |

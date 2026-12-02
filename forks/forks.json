@@ -395,6 +395,16 @@
       "used_by": "Raspberry Pi 4 images: libEGL_mesa (V3D) and libvulkan_broadcom (deps/build-gl.sh); the ROCK 5's Panfrost keeps mesa"
     },
     {
+      "name": "mesa-asahi",
+      "repo": "mesa",
+      "wave": 5,
+      "create": "existing",
+      "base": "16b169b6994828b56ddb260985020fc0ddea15ed",
+      "branch": "airos-25.3.6-asahi",
+      "origin": "mesa (airos-25.3.6) at its native Panfrost/Mali CSF commit 16b169b (Mesa 25.3.6 + tools/rock5-itx/mesa/mesa-haiku-native.patch, the base airos-works/haiku tools/apple-silicon/mesa/mesa-haiku-asahi.patch applies to), with airos-25.3.6's hgl build race and Haiku program name fixes (fa0964a, cb8efaf); then that patch as the five commits of the M1 GPU's milestones 3 to 5 (the asahi Gallium driver on the apple_agx driver, the vendor that offers a display only where the device answers, direct present into the frame buffer and Summit's present entry points, the shader disk cache, inter-context waits without sync files), pushed from m1imac/mesa-fork; then a copy of the driver's apple_agx_haiku.h (ABI 2) in include/",
+      "used_by": "Apple M1 (the Haiku tree's @apple-airos image): libEGL_mesa_asahi.so.0 and 05_mesa_asahi.json (deps/build-gl.sh, image-inputs/arm64/apple-agx); no CI image carries it"
+    },
+    {
       "name": "mesa-x86_64",
       "repo": "mesa",
       "wave": 3,

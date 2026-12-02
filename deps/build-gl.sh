@@ -4,25 +4,34 @@
 # The arm64 GL stack of the air/OS images, as tools/rock5-itx/mesa/build.py,
 # build-application.py and tools/rpi4/mesa/build.sh make it, from the forks:
 #   airos-works/mesa (airos-25.3.6: Mesa 25.3.6 + the Haiku Panfrost/Mali CSF,
-#   quad-fill and V3D patches), airos-works/libglvnd (airos-1.7.0), airos-works/glu.
+#   quad-fill and V3D patches; airos-25.3.6-rpi4 for the Pi;
+#   airos-25.3.6-asahi for Apple's M1), airos-works/libglvnd (airos-1.7.0),
+#   airos-works/glu.
 #
-#   1. Mesa's host compilers (mesa_clc, vtn_bindgen2, panfrost_compile), built
-#      natively with Ubuntu's LLVM 18, libclc and SPIRV-LLVM-Translator;
+#   1. Mesa's host compilers (mesa_clc, vtn_bindgen2, panfrost_compile; and
+#      asahi_clc for the M1), built natively with Ubuntu's LLVM 18, libclc
+#      and SPIRV-LLVM-Translator;
 #   2. libglvnd (libGL, libEGL, libGLESv2, libOpenGL, libGLdispatch and the
 #      Haiku GL kit headers) into a GL sysroot;
-#   3. Mesa three times: Panfrost (ROCK 5), V3D (Raspberry Pi 4 and 5), and the
-#      V3D Vulkan driver;
+#   3. Mesa four times: Panfrost (ROCK 5), V3D (Raspberry Pi 4 and 5), the
+#      V3D Vulkan driver, and asahi (Apple's M1, on the apple_agx driver);
 #   4. GLU, the GLTeapot demo, GLInfo and Terminal's OpenGL renderer.
 #
 # Results:
 #   $AIROS_ROOT/image-inputs/arm64/{lib,egl,demos,apps,add-ons}   ROCK 5 / EFI image
 #   $AIROS_ROOT/image-inputs/rpi4/{lib,egl,demos,apps,add-ons}    Raspberry Pi 4 image
+#   $AIROS_ROOT/image-inputs/arm64/apple-agx   the M1's asahi EGL vendor
+#                                     (libEGL_mesa_asahi.so.0, 05_mesa_asahi.json)
+#                                     for the Haiku tree's Apple image
+#                                     (AIROS_CI_APPLE_AGX); no CI image has it
 #   $AIROS_ROOT/deps/arm64/boot/system               GL headers and libraries
 #                                                     for app builds
 #   $AIROS_ROOT/gl/arm64/boot/system                  the same as an overlay of
 #                                                     the SDK sysroot (Summit)
 # Refuses to build when Mesa's copy of the Mali CSF kernel ABI headers differs
-# from the driver's in the Haiku tree the SDK was built from.
+# from the driver's in the Haiku tree the SDK was built from. The asahi Mesa
+# is left out (with a warning, no image of CI's carries it) when its copy of
+# apple_agx_haiku.h differs from the tree's.
 set -euo pipefail
 umask 002
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
@@ -43,6 +52,7 @@ fork_checkout mesa "$W/mesa";         MESA_COMMIT=$FORK_COMMIT
 fork_checkout mesa-rpi4 "$W/mesa-rpi4"; RPI4_MESA_COMMIT=$FORK_COMMIT
 fork_checkout libglvnd "$W/libglvnd"; GLVND_COMMIT=$FORK_COMMIT
 fork_checkout glu "$W/glu";           GLU_COMMIT=$FORK_COMMIT
+fork_checkout mesa-asahi "$W/mesa-asahi"; ASAHI_MESA_COMMIT=$FORK_COMMIT
 MESA=$W/mesa
 
 note "Mali CSF ABI"
@@ -53,6 +63,24 @@ for header in "$abi"/*.h; do
 		|| die "Mesa's $(basename "$header") differs from the mali_csf driver's in $HAIKU_REVISION; update airos-works/mesa"
 done
 echo "Mesa and the mali_csf driver agree ($(ls "$abi"/*.h | wc -l) headers)"
+
+note "apple_agx ABI"
+# The M1's asahi Mesa talks to the apple_agx driver through its copy of the
+# driver's interface (include/apple_agx_haiku.h, the same structures as
+# Linux' asahi UAPI behind Haiku op codes). Built only when it is the tree's.
+asahi=1
+agx_header=$HAIKU_SOURCE/headers/private/graphics/apple_agx/apple_agx_haiku.h
+if [[ ! -f $agx_header ]]; then
+	echo "warning: $HAIKU_REVISION has no apple_agx driver: no asahi Mesa" >&2
+	asahi=
+elif ! cmp -s "$W/mesa-asahi/include/apple_agx_haiku.h" "$agx_header"; then
+	echo "warning: Mesa's apple_agx_haiku.h differs from the driver's in $HAIKU_REVISION" \
+		"(update airos-works/mesa airos-25.3.6-asahi): no asahi Mesa" >&2
+	asahi=
+else
+	echo "Mesa and the apple_agx driver agree" \
+		"(ABI $(awk '/define APPLE_AGX_HAIKU_ABI_VERSION/ { print $3 }' "$agx_header"))"
+fi
 
 note "host compilers"
 # From Mesa before the V3D commit: that patch adds Haiku stand-ins for libdrm's
@@ -81,6 +109,35 @@ if [[ ! -x $HOST/bin/mesa_clc ]]; then
 fi
 export PATH="$HOST/bin:$PATH"
 ls "$HOST/bin"
+# asahi_clc (with its own mesa_clc and vtn_bindgen2) precompiles the asahi
+# driver's OpenCL C library, libagx: from the asahi branch before its first
+# asahi commit (the Haiku stand-ins of that commit are #include_next on
+# Linux, but the host tools were tested without them).
+if [[ -n $asahi ]]; then
+	asahi_commit=$(git -C "$W/mesa-asahi" log --format=%H -1 \
+		--grep='the asahi Gallium driver on the apple_agx kernel driver')
+	asahi_base=${asahi_commit:+$asahi_commit~1}
+	asahi_base=$(git -C "$W/mesa-asahi" rev-parse "${asahi_base:-HEAD}")
+	ASAHI_HOST=$AIROS_ROOT/toolchain/mesa-host-asahi-${asahi_base:0:12}
+	if [[ ! -x $ASAHI_HOST/bin/asahi_clc ]]; then
+		host_src=$W/mesa-host-asahi-src
+		git -C "$W/mesa-asahi" worktree remove --force "$host_src" 2>/dev/null || rm -rf "$host_src"
+		git -C "$W/mesa-asahi" worktree add -q --detach --force "$host_src" "$asahi_base"
+		printf "[binaries]\nllvm-config = '/usr/lib/llvm-18/bin/llvm-config'\n" > "$W/native.ini"
+		rm -rf "$W/host-asahi-build"
+		env -u CC -u CXX meson setup "$W/host-asahi-build" "$host_src" --native-file "$W/native.ini" \
+			--prefix="$ASAHI_HOST" --libdir=lib --buildtype=debugoptimized --wrap-mode=nofallback \
+			'-Dplatforms=[]' '-Dvulkan-drivers=[]' -Dglx=disabled -Dgbm=disabled -Dgallium-va=disabled \
+			-Dglvnd=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dvalgrind=disabled \
+			-Dbuild-tests=false '-Dvideo-codecs=[]' '-Dgallium-drivers=[]' -Dtools=asahi \
+			-Degl=disabled -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dmesa-clc=enabled \
+			-Dinstall-mesa-clc=true -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
+			-Dllvm=enabled -Dshared-llvm=enabled '-Dstatic-libclc=[]' > "$W/host-asahi-configure.log"
+		ninja -C "$W/host-asahi-build" -j"$JOBS" > "$W/host-asahi-build.log"
+		ninja -C "$W/host-asahi-build" install > /dev/null
+	fi
+	ls "$ASAHI_HOST/bin"
+fi
 
 note "GL sysroot and cross file"
 GLROOT=$W/sysroot
@@ -218,6 +275,21 @@ note "Mesa: V3D Vulkan (Raspberry Pi 4 and 5)"
 mesa_build "$W/mesa-v3dv" "${common_v3d[@]}" '-Dgallium-drivers=[]' -Dvulkan-drivers=broadcom \
 	-Dgles2=disabled -Dopengl=false -Degl=disabled -Dglvnd=disabled
 MESA=$PANFROST_MESA MESA_COMMIT=$PANFROST_MESA_COMMIT
+# Apple's M1 (the G13G GPU of the iMac): the asahi Gallium driver on the
+# apple_agx kernel driver, as an EGL vendor of its own that offers a display
+# only where the driver's device answers (softpipe after it, as the
+# fallback inside the library), with its own host tools first in PATH.
+if [[ -n $asahi ]]; then
+	note "Mesa: asahi (Apple M1)"
+	MESA=$W/mesa-asahi MESA_COMMIT=$ASAHI_MESA_COMMIT PATH="$ASAHI_HOST/bin:$PATH" \
+		mesa_build "$W/mesa-asahi-build" -Dplatforms=haiku -Dexpat=disabled \
+		-Dgallium-drivers=asahi,softpipe -Dgallium-va=disabled '-Dvulkan-drivers=[]' \
+		-Dshader-cache=enabled -Dshader-cache-max-size=64M -Dgles1=disabled -Dgles2=enabled \
+		-Dopengl=true -Dgbm=disabled -Dglx=disabled -Degl=enabled -Dglvnd=enabled \
+		-Dllvm=disabled -Dvalgrind=disabled -Dbuild-tests=false '-Dtools=[]' -Dzstd=disabled \
+		-Dzlib=enabled -Dxmlconfig=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
+		-Dspirv-tools=disabled
+fi
 
 note "GLU and GLTeapot"
 rm -rf "$W/glu-build" "$W/glu-install"
@@ -288,6 +360,20 @@ stage_target() { # stage_target TARGET EGL_LIBRARY VENDOR_FILE [extra libs...]
 stage_target arm64 "$W/mesa-panfrost/src/egl/libEGL_mesa.so.0.0.0" 10_mesa_panfrost.json
 MESA_COMMIT=$RPI4_MESA_COMMIT stage_target rpi4 "$W/mesa-v3d/src/egl/libEGL_mesa.so.0.0.0" 10_mesa.json \
 	"$W/mesa-v3dv/src/broadcom/vulkan/libvulkan_broadcom.so"
+# The M1's vendor for the Haiku tree's Apple image (tools/apple-silicon/
+# UserBuildConfig: system/non-packaged/lib and egl_vendor.d, where libglvnd
+# reads 05_ before the image's 10_mesa_*.json).
+rm -rf "$INPUTS/arm64/apple-agx"
+if [[ -n $asahi ]]; then
+	out=$INPUTS/arm64/apple-agx
+	mkdir -p "$out"
+	cp "$W/mesa-asahi-build/src/egl/libEGL_mesa.so.0.0.0" "$out/libEGL_mesa_asahi.so.0"
+	${CROSS}strip --strip-unneeded "$out/libEGL_mesa_asahi.so.0"
+	printf '{\n  "file_format_version": "1.0.0",\n  "ICD": {\n    "library_path": "/boot/system/non-packaged/lib/libEGL_mesa_asahi.so.0"\n  }\n}\n' \
+		> "$out/05_mesa_asahi.json"
+	printf 'mesa %s\nhaiku %s\n' "$ASAHI_MESA_COMMIT" "$HAIKU_REVISION" > "$out/sources.txt"
+	echo "apple-agx: $(ls "$out" | tr '\n' ' ')"
+fi
 
 note "GL development files for app builds"
 cp -a "$glvnd/." "$DEPS/"
@@ -312,4 +398,4 @@ for name in libGL.so libEGL.so libOpenGL.so libGLESv2.so libGLdispatch.so libGLU
 done
 mkdir -p "$AIROS_ROOT/gl/arm64"
 rsync -rlc --delete "$W/gl-overlay/" "$AIROS_ROOT/gl/arm64/"
-echo "GL stack built from mesa ${MESA_COMMIT:0:12}, libglvnd ${GLVND_COMMIT:0:12}, glu ${GLU_COMMIT:0:12}"
+echo "GL stack built from mesa ${MESA_COMMIT:0:12}, libglvnd ${GLVND_COMMIT:0:12}, glu ${GLU_COMMIT:0:12}${asahi:+, asahi ${ASAHI_MESA_COMMIT:0:12}}"

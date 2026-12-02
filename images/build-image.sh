@@ -453,6 +453,10 @@ done
 # arm64: the Dragon's user land for system/non-packaged/adreno, which the boot
 # script links into place only where the adreno driver publishes the GPU
 [[ -z $dragon ]] || cp -a "$gl/adreno" "$WORK/adreno"
+# arm64: Apple M1's asahi EGL vendor (deps/build-gl.sh). No image of CI's
+# carries it: it is staged with the rest for the Haiku tree's Apple image
+# (@apple-airos), which is built from a copy of these inputs.
+[[ $TARGET != arm64 || ! -d $gl/apple-agx ]] || cp -a "$gl/apple-agx" "$WORK/apple-agx"
 # x86_64: amdgpu_drm and amdgpu_firmwares (and nouveau_drm, amdxdna where
 # the linux-drm pin packages them), and the GPU user land of amdgpu_drm and
 # nouveau_drm for system/non-packaged/amdgpu (deps/build-amdgpu.sh), which
@@ -710,6 +714,7 @@ fi
 	[[ -z $(ls "$WORK/add-ons") ]] || echo "AIROS_CI_ADDONS = $WORK/add-ons ;"
 	[[ ! -d $WORK/amdgpu ]] || echo "AIROS_CI_AMDGPU = $WORK/amdgpu ;"
 	[[ ! -d $WORK/adreno ]] || echo "AIROS_CI_ADRENO = $WORK/adreno ;"
+	[[ ! -d $WORK/apple-agx ]] || echo "AIROS_CI_APPLE_AGX = $WORK/apple-agx ;"
 	if [[ -n $release ]]; then
 		echo "AIROS_CI_FILES = $release/files.jam ;"
 		echo "AIROS_CI_RELEASE_VERSION = $(json "$release/release" 'd["version"]') ;"
