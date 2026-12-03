@@ -525,6 +525,8 @@ build_aircal() {
 		RC="$TOOLS/rc/rc" XRES="$TOOLS/xres" MIMESET=true all
 	stage_begin
 	install_binary "$BUILDDIR/airCal" "$BUILDDIR/airCal.rsrc" apps/airCal
+	# what air/OS settings sync (cloud_storage_server) asks airCal to export
+	install_file 644 "$SRC/resources/settings_sync/aircal.json" data/settings_sync/aircal.json
 	docs aircal README.md LICENSE vendor/nlohmann/LICENSE.MIT
 	install_file 644 "$SRC/LICENSE" data/licenses/MIT
 	deskbar_link apps/airCal airCal
