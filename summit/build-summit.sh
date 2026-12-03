@@ -11,14 +11,17 @@
 #      the images take them; summit_webkitlegacy is HaikuWebKit's BWebView
 #      API (WebPositive's) on the engine, in place of HaikuPorts' haikuwebkit
 #      (air/OS only)
-#   4. the engine, as the summit_webkit package installs it, into DEPS, so
+#   4. the summit_tor package (summit/build-tor.sh): tor, lyrebird and the
+#      built-in bridges for Summit's Tor windows, which Summit installs on
+#      first use
+#   5. the engine, as the summit_webkit package installs it, into DEPS, so
 #      Natter's builds link it for Slack web sign-in
 #
 # With AIROS_TARGET=r1beta6 the same, for a stock Haiku R1/beta6 installation
 # (arm64: a stock arm64 nightly, Haiku having no arm64 release): against that
 # release's SDK (sdk/build-release-sdk.sh), in trees of its own, and the
 # packages go to $AIROS_DATA/packages-r1beta6/ARCH, not to the air/OS pool
-# (step 4 is left out).
+# (step 5 is left out).
 #
 # Writes the package paths to $OUT_LIST (default $RUNNER_TEMP/packages.txt).
 set -euo pipefail
@@ -55,6 +58,7 @@ apps=summit_webkit,summit
 "$AIROS_CI/apps/ci-build-app.sh" "$ARCH" "$apps" summit "$SUMMIT_DIR"
 engine=$(tail -n +"$((before + 1))" "$OUT_LIST" | grep '/summit_webkit-[^/]*\.hpkg$' | tail -n 1)
 [[ -n $engine ]] || die "no summit_webkit package was made"
+"$AIROS_CI/summit/build-tor.sh" "$ARCH"
 # Natter's builds are for air/OS. On the Summit build server the main build
 # server's job does this, with the packages it takes from here
 # (summit/take-packages.sh).

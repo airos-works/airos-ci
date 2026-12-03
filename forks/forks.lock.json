@@ -628,5 +628,32 @@
     "repo": "media-driver",
     "upstream": "https://github.com/intel/media-driver.git",
     "url": "https://github.com/airos-works/media-driver.git"
+  },
+  "libevent": {
+    "base": null,
+    "base_commit": null,
+    "branch": "airos-2.1.13",
+    "commit": "61539e45873e4753839a86e3ff3b7990e4cb86d8",
+    "repo": "libevent",
+    "upstream": null,
+    "url": "https://github.com/airos-works/libevent.git"
+  },
+  "lyrebird": {
+    "base": "0332f937b7406783ce894a9e2d300333a82b4790",
+    "base_commit": "0332f937b7406783ce894a9e2d300333a82b4790",
+    "branch": "airos",
+    "commit": "b1cc265c2989d95f4cf6623345e318e3c5b3cd83",
+    "repo": "lyrebird",
+    "upstream": "https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird.git",
+    "url": "https://github.com/airos-works/lyrebird.git"
+  },
+  "tor": {
+    "base": null,
+    "base_commit": null,
+    "branch": "airos-0.4.9.18",
+    "commit": "17e464ab0c993533fe8dd5822da171cb9e28e1cd",
+    "repo": "tor",
+    "upstream": null,
+    "url": "https://github.com/airos-works/tor.git"
   }
 }

@@ -20,6 +20,10 @@
     "haikuports-2026": {
       "repo": "haikuports/haikuports",
       "ref": "cf125b5fd31c10bfa34497f9dc8e05b4be216388"
+    },
+    "haikuports-tor": {
+      "repo": "haikuports/haikuports",
+      "ref": "03a2880eb40b4b8d284a1a98e5b99d775cc8aa89"
     }
   },
   "components": [
@@ -1169,6 +1173,56 @@
       "base": "v0.38.1",
       "branch": "airos",
       "used_by": "docker buildx plugin for air/OS (apps/build-app-packages.sh build_docker)"
+    },
+    {
+      "name": "libevent",
+      "wave": 1,
+      "create": "import",
+      "description": "libevent 2.1.13 (from the release tarball, which has configure) with the HaikuPorts Haiku port, linked into Summit's tor",
+      "branch": "airos-2.1.13",
+      "patches": [
+        {
+          "tarball": "https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz",
+          "sha256": "f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c",
+          "strip": 1,
+          "into": ".",
+          "message": "Import libevent 2.1.13 (libevent-2.1.13-stable.tar.gz)"
+        },
+        {
+          "from": "haikuports-tor:dev-libs/libevent/patches/libevent-2.1.13.patchset"
+        }
+      ],
+      "used_by": "summit_tor (summit/build-tor.sh): static in tor"
+    },
+    {
+      "name": "tor",
+      "wave": 1,
+      "create": "import",
+      "description": "tor 0.4.9.18 (from the release tarball; upstream is gitlab.torproject.org) with the HaikuPorts Haiku port",
+      "branch": "airos-0.4.9.18",
+      "patches": [
+        {
+          "tarball": "https://archive.torproject.org/tor-package-archive/tor-0.4.9.18.tar.gz",
+          "sha256": "d40321e3b9fadd8783e2c9d1606586592f2c65184b1c6e81d1fbe3fd586cdc59",
+          "strip": 1,
+          "into": ".",
+          "message": "Import tor 0.4.9.18 (tor-0.4.9.18.tar.gz)"
+        },
+        {
+          "from": "haikuports-tor:net-vpn/tor/patches/tor-0.4.9.17.patchset"
+        }
+      ],
+      "used_by": "summit_tor (summit/build-tor.sh): Summit's Tor windows (summit#330)"
+    },
+    {
+      "name": "lyrebird",
+      "wave": 1,
+      "create": "existing",
+      "base": "0332f937b7406783ce894a9e2d300333a82b4790",
+      "branch": "airos",
+      "upstream": "https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird.git",
+      "origin": "lyrebird main after v0.11.0's changelog (0332f93) with the air/OS Haiku port in airos/ (a minimal golang.org/x/sys/unix for Haiku, interface enumeration for pion, icecheck and ptcheck), pushed from summit-tor/src/lyrebird",
+      "used_by": "summit_tor (summit/build-tor.sh): obfs4, meek, webtunnel and snowflake for Summit's Tor bridges (summit#332)"
     }
   ]
 }
