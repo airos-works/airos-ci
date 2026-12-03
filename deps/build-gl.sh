@@ -13,8 +13,11 @@
 #      and SPIRV-LLVM-Translator;
 #   2. libglvnd (libGL, libEGL, libGLESv2, libOpenGL, libGLdispatch and the
 #      Haiku GL kit headers) into a GL sysroot;
-#   3. Mesa four times: Panfrost (ROCK 5), V3D (Raspberry Pi 4 and 5), the
-#      V3D Vulkan driver, and asahi (Apple's M1, on the apple_agx driver);
+#   3. Mesa five times: Panfrost (ROCK 5), V3D (Raspberry Pi 4 and 5), the
+#      V3D Vulkan driver, asahi (Apple's M1, on the apple_agx driver) and its
+#      Vulkan driver honeykrisp, with libwayland, Haiku's in-process Wayland
+#      server (airos-works/wayland-server), the Khronos Vulkan loader,
+#      vulkaninfo and vkcube for it (arm64 has no HaikuPorts packages of them);
 #   4. GLU, the GLTeapot demo, GLInfo and Terminal's OpenGL renderer.
 #
 # Results:
@@ -22,6 +25,7 @@
 #   $AIROS_ROOT/image-inputs/rpi4/{lib,egl,demos,apps,add-ons}    Raspberry Pi 4 image
 #   $AIROS_ROOT/image-inputs/arm64/apple-agx   the M1's asahi EGL vendor
 #                                     (libEGL_mesa_asahi.so.0, 05_mesa_asahi.json)
+#                                     and Vulkan (vulkan/: lib, icd.d, bin)
 #                                     for the Haiku tree's Apple image
 #                                     (AIROS_CI_APPLE_AGX); no CI image has it
 #   $AIROS_ROOT/deps/arm64/boot/system               GL headers and libraries
@@ -291,6 +295,183 @@ if [[ -n $asahi ]]; then
 		-Dspirv-tools=disabled
 fi
 
+# Vulkan on the M1: honeykrisp (Mesa's asahi Vulkan driver) on apple_agx,
+# with windows through Mesa's Wayland WSI and Haiku's in-process Wayland
+# server, as RADV and NVK have them on x86_64. arm64 has no HaikuPorts
+# Wayland and no Vulkan loader, so they are built here from their sources,
+# as HaikuPorts builds them for x86_64: libwayland (X547/wayland, with
+# air/OS's disconnect call: recipes/patches/wayland-1.21.0-ips-disconnect.patch),
+# the in-process server (airos-works/wayland-server), Khronos' loader (with
+# HaikuPorts' patches) and vulkaninfo and vkcube (Vulkan-Tools). They are
+# installed into the GL sysroot for the builds after them.
+if [[ -n $asahi ]]; then
+	note "Vulkan for the M1: Wayland, the Vulkan loader, honeykrisp"
+	VK=$W/vulkan
+	rm -rf "$VK"
+	mkdir -p "$VK/src" "$VK/install"
+	vk_install=$VK/install/boot/system
+	PATCHES=$AIROS_CI/deps/recipes/patches
+	vk_fetch() { # vk_fetch URL SHA256 NAME: the cached, checked download's path
+		local file=$AIROS_CACHE/tarballs/${2:0:16}-$3
+		mkdir -p "$AIROS_CACHE/tarballs"
+		if [[ ! -f $file ]] || ! echo "$2  $file" | sha256sum -c --quiet; then
+			curl -fsSL --retry 3 -o "$file.part" "$1" || die "cannot download $1"
+			echo "$2  $file.part" | sha256sum -c --quiet || die "$1: checksum mismatch"
+			mv "$file.part" "$file"
+		fi
+		echo "$file"
+	}
+	vk_source() { # vk_source URL SHA256 NAME: unpacked into $VK/src/NAME
+		mkdir -p "$VK/src/$3"
+		tar -xf "$(vk_fetch "$1" "$2" "$3.tar")" -C "$VK/src/$3" --strip-components=1
+	}
+	# meson and CMake find the host's wayland-scanner themselves: no
+	# PKG_CONFIG_* of the cross builds in their environment
+	cross_wl() { env -u CC -u CXX -u CPPFLAGS -u CFLAGS -u CXXFLAGS -u LDFLAGS \
+		-u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR -u PKG_CONFIG_PATH "$@"; }
+	. "$AIROS_CI/lib/wayland-scanner.sh"
+	exec {scanner_lock}>"$AIROS_LOCKS/wayland-scanner.lock"
+	flock "$scanner_lock"
+	host_wayland_scanner "$W"
+	flock -u "$scanner_lock"
+	printf "[built-in options]\npkg_config_path = ['%s']\n" "$HOSTPC" > "$W/wayland-native.ini"
+	scanner=$(PKG_CONFIG_PATH=$HOSTPC pkg-config --variable=wayland_scanner wayland-scanner)
+	# CMake's pkg-config puts the sysroot in front of it
+	mkdir -p "$GLROOT$(dirname "$scanner")"
+	ln -sfn "$scanner" "$GLROOT$scanner"
+
+	# libwayland's libffi: deps/build-deps.sh arm64 libffi (the image has it)
+	[[ -f $DEPS/develop/headers/ffi.h && -e $DEPS/lib/libffi.so.8 ]] \
+		|| die "no libffi in $DEPS (deps/build-deps.sh arm64 libffi)"
+	cp -a "$DEPS"/lib/libffi.so* "$system/lib/"
+	cp "$DEPS"/develop/headers/ffi.h "$DEPS"/develop/headers/ffitarget.h "$system/develop/headers/"
+	cp "$DEPS/develop/lib/pkgconfig/libffi.pc" "$system/develop/lib/pkgconfig/"
+	ln -sfn ../../lib/libffi.so.8 "$system/develop/lib/libffi.so"
+	vk_source "https://github.com/X547/wayland/archive/$WAYLAND_REV.tar.gz" "$WAYLAND_SHA256" wayland
+	patch -d "$VK/src/wayland" -p1 -s < "$PATCHES/wayland-1.21.0-ips-disconnect.patch"
+	cross_wl meson setup "$VK/wayland-build" "$VK/src/wayland" --cross-file="$W/cross.ini" \
+		--native-file="$W/wayland-native.ini" --prefix=/boot/system --libdir=lib \
+		--includedir=develop/headers --datadir=data --buildtype=release \
+		-Ddocumentation=false -Dtests=false -Dscanner=false -Ddtd_validation=false \
+		> "$VK/wayland-configure.log" 2>&1 || { tail -20 "$VK/wayland-configure.log"; die "wayland configure failed"; }
+	cross_wl ninja -C "$VK/wayland-build" -j"$JOBS" > "$VK/wayland-build.log" 2>&1 \
+		|| { grep -m5 -A8 error "$VK/wayland-build.log"; die "wayland build failed"; }
+	DESTDIR=$VK/install cross_wl meson install -C "$VK/wayland-build" --no-rebuild > /dev/null
+	mkdir -p "$vk_install/data/wayland"
+	cp "$VK/src/wayland/protocol/wayland.xml" "$VK/src/wayland/protocol/wayland.dtd" \
+		"$vk_install/data/wayland/"
+	vk_source https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/1.49/downloads/wayland-protocols-1.49.tar.xz \
+		ec4c8f74942d6dff7ace8b4ce4764f0ef9ff618a935d974ea77edee2ad240b14 wayland-protocols-1.49
+	cross_wl meson setup "$VK/protocols-build" "$VK/src/wayland-protocols-1.49" \
+		--cross-file="$W/cross.ini" --native-file="$W/wayland-native.ini" --prefix=/boot/system \
+		--datadir=data -Dtests=false > "$VK/protocols-configure.log" 2>&1 \
+		|| { tail -20 "$VK/protocols-configure.log"; die "wayland-protocols configure failed"; }
+	DESTDIR=$VK/install cross_wl meson install -C "$VK/protocols-build" > /dev/null
+	mkdir -p "$vk_install/develop/lib/pkgconfig"
+	mv "$vk_install/data/pkgconfig/wayland-protocols.pc" "$vk_install/develop/lib/pkgconfig/"
+	cp -a "$vk_install/." "$system/"
+
+	fork_checkout wayland-server "$VK/src/wayland-server"; WLS_COMMIT=$FORK_COMMIT
+	cross_wl meson setup "$VK/wayland-server-build" "$VK/src/wayland-server" --cross-file="$W/cross.ini" \
+		--native-file="$W/wayland-native.ini" --prefix=/boot/system --libdir=lib --buildtype=release \
+		> "$VK/wayland-server-configure.log" 2>&1 \
+		|| { tail -20 "$VK/wayland-server-configure.log"; die "wayland-server configure failed"; }
+	cross_wl ninja -C "$VK/wayland-server-build" -j"$JOBS" > "$VK/wayland-server-build.log" 2>&1 \
+		|| { grep -m5 -A8 error "$VK/wayland-server-build.log"; die "wayland-server build failed"; }
+	DESTDIR=$VK/install cross_wl meson install -C "$VK/wayland-server-build" --no-rebuild > /dev/null
+
+	cat > "$VK/toolchain.cmake" <<EOF
+set(CMAKE_SYSTEM_NAME Haiku)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_SYSROOT $GLROOT)
+set(CMAKE_C_COMPILER ${CROSS}gcc)
+set(CMAKE_CXX_COMPILER ${CROSS}g++)
+set(CMAKE_AR ${CROSS}ar)
+set(CMAKE_STRIP ${CROSS}strip)
+set(CMAKE_FIND_ROOT_PATH $GLROOT $system $system/develop)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-specs=$UNWIND_SPECS")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-specs=$UNWIND_SPECS")
+EOF
+	vk_cmake() { # vk_cmake NAME OPTIONS...: configure, build and install into the sysroot and $VK/install
+		local name=$1
+		shift
+		cross_wl PKG_CONFIG_LIBDIR="$system/develop/lib/pkgconfig:$system/lib/pkgconfig:$HOSTPC" \
+			PKG_CONFIG_SYSROOT_DIR="$GLROOT" cmake -S "$VK/src/$name" -B "$VK/$name-build" -G Ninja \
+			-DCMAKE_TOOLCHAIN_FILE="$VK/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
+			-DCMAKE_INSTALL_PREFIX=/boot/system -DCMAKE_INSTALL_LIBDIR=lib \
+			-DCMAKE_INSTALL_INCLUDEDIR=develop/headers -DCMAKE_INSTALL_DATADIR=data "$@" \
+			> "$VK/$name-configure.log" 2>&1 || { tail -20 "$VK/$name-configure.log"; die "$name configure failed"; }
+		# VK_PROGRAMS: only these programs, into bin (vkcubepp, C++ and
+		# vulkan.hpp, knows no Haiku)
+		cmake --build "$VK/$name-build" -j"$JOBS" ${VK_PROGRAMS:+--target $VK_PROGRAMS} \
+			> "$VK/$name-build.log" 2>&1 \
+			|| { grep -m5 -B2 -A8 -E 'error|FAILED' "$VK/$name-build.log"; die "$name build failed"; }
+		if [[ -n ${VK_PROGRAMS:-} ]]; then
+			local program
+			mkdir -p "$vk_install/bin"
+			for program in $VK_PROGRAMS; do
+				find "$VK/$name-build" -type f -name "$program" -perm -u+x \
+					-exec cp {} "$vk_install/bin/" \;
+				[[ -x $vk_install/bin/$program ]] || die "$name: no $program built"
+			done
+			return
+		fi
+		DESTDIR=$GLROOT cmake --install "$VK/$name-build" > /dev/null
+		DESTDIR=$VK/install cmake --install "$VK/$name-build" > /dev/null
+	}
+	VK_VERSION=1.4.367
+	vk_source "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$VK_VERSION.tar.gz" \
+		0df7d58b5df617e0a6a17dec521af459206719f9c7cb12d05d09275597c16f70 Vulkan-Headers
+	vk_cmake Vulkan-Headers
+	vk_source "https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/v$VK_VERSION.tar.gz" \
+		f70da1e3c63b55bae070dd44dfb9ca77523dba3781b6cb8aad3a1ceef4e902b7 Vulkan-Loader
+	patch -d "$VK/src/Vulkan-Loader" -p1 -s < "$PATCHES/vulkan_loader-$VK_VERSION.patchset"
+	vk_cmake Vulkan-Loader -DBUILD_WSI_XCB_SUPPORT=OFF -DBUILD_WSI_XLIB_SUPPORT=OFF \
+		-DBUILD_WSI_WAYLAND_SUPPORT=ON -DVulkanHeaders_DIR="$system/share/cmake/VulkanHeaders"
+	ln -sfn ../../lib/libvulkan.so "$system/develop/lib/libvulkan.so"
+	vk_source "https://github.com/KhronosGroup/Vulkan-Tools/archive/refs/tags/v$VK_VERSION.tar.gz" \
+		fcef91ae098b49dd1edc288e7056fc0b9fafe218470bbc79a88135d212988879 Vulkan-Tools
+	patch -d "$VK/src/Vulkan-Tools" -p1 -s < "$PATCHES/vulkan_tools-$VK_VERSION-haiku.patch"
+	VK_PROGRAMS="vulkaninfo vkcube" vk_cmake Vulkan-Tools -DBUILD_ICD=OFF -DBUILD_WSI_XCB_SUPPORT=OFF -DBUILD_WSI_XLIB_SUPPORT=OFF \
+		-DBUILD_WSI_WAYLAND_SUPPORT=ON -DBUILD_WSI_DISPLAY_SUPPORT=OFF \
+		-DCMAKE_C_FLAGS="-I$VK/src/Vulkan-Tools/cube/haiku" \
+		-DVulkanHeaders_DIR="$system/share/cmake/VulkanHeaders" \
+		-DVulkanLoader_DIR="$system/lib/cmake/VulkanLoader"
+
+	# honeykrisp, apart from the GL library: a build with only the Wayland
+	# platform (the GL library stays without libwayland-client)
+	dir=$W/mesa-asahi-vk
+	vk_options=(-Dplatforms=wayland '-Dgallium-drivers=[]' -Dgallium-va=disabled
+		-Dvulkan-drivers=asahi -Dshader-cache=enabled -Dshader-cache-max-size=64M -Dgles1=disabled
+		-Dgles2=disabled -Dopengl=false -Dgbm=disabled -Dglx=disabled -Degl=disabled -Dglvnd=disabled
+		-Dllvm=disabled -Dvalgrind=disabled -Dbuild-tests=false '-Dtools=[]' -Dzstd=disabled
+		-Dzlib=enabled -Dxmlconfig=disabled -Dexpat=disabled -Dmesa-clc=system
+		-Dprecomp-compiler=system -Dspirv-tools=disabled -Ddisplay-info=disabled)
+	key=$(printf '%s\n' "$ASAHI_MESA_COMMIT" "${vk_options[@]}" | cat - "$W/cross.ini" \
+		"$W/wayland-native.ini" | sha256sum | cut -c1-16)
+	if [[ ! -f $dir/build.ninja || $(cat "$dir.key" 2>/dev/null) != "$key" ]]; then
+		rm -rf "$dir"
+		PATH="$ASAHI_HOST/bin:$PATH" cross_wl meson setup "$dir" "$W/mesa-asahi" \
+			--cross-file="$W/cross.ini" --native-file="$W/wayland-native.ini" --prefix=/boot/system \
+			--libdir=lib --buildtype=debugoptimized --wrap-mode=nofallback "${vk_options[@]}" \
+			> "$dir.configure.log" 2>&1 || { tail -30 "$dir.configure.log"; die "configure mesa-asahi-vk failed"; }
+		echo "$key" > "$dir.key"
+	fi
+	PATH="$ASAHI_HOST/bin:$PATH" cross_wl ninja -C "$dir" -j"$JOBS" > "$dir.build.log" 2>&1 \
+		|| { grep -m5 -B2 -A8 'error' "$dir.build.log"; die "build mesa-asahi-vk failed"; }
+	rm -rf "$VK/mesa-install"
+	DESTDIR=$VK/mesa-install cross_wl meson install -C "$dir" --no-rebuild > /dev/null
+	honeykrisp=$VK/mesa-install/boot/system/lib/libvulkan_asahi.so
+	[[ -f $honeykrisp ]] || die "no libvulkan_asahi.so installed"
+	if ${CROSS}readelf -rW "$honeykrisp" | grep -q TLSDESC; then
+		die "libvulkan_asahi.so has TLS descriptor relocations Haiku's loader cannot do"
+	fi
+fi
+
 note "GLU and GLTeapot"
 rm -rf "$W/glu-build" "$W/glu-install"
 cross meson setup "$W/glu-build" "$W/glu" --cross-file="$W/cross.ini" --buildtype=debugoptimized \
@@ -371,8 +552,30 @@ if [[ -n $asahi ]]; then
 	${CROSS}strip --strip-unneeded "$out/libEGL_mesa_asahi.so.0"
 	printf '{\n  "file_format_version": "1.0.0",\n  "ICD": {\n    "library_path": "/boot/system/non-packaged/lib/libEGL_mesa_asahi.so.0"\n  }\n}\n' \
 		> "$out/05_mesa_asahi.json"
-	printf 'mesa %s\nhaiku %s\n' "$ASAHI_MESA_COMMIT" "$HAIKU_REVISION" > "$out/sources.txt"
+	# Vulkan: the loader, honeykrisp and its manifest (where the loader looks
+	# on Haiku, add-ons/vulkan/icd.d), Wayland for its windows, vulkaninfo and
+	# vkcube; the image puts lib in system/non-packaged/lib. honeykrisp finds
+	# no GPU where apple_agx's device does not answer.
+	vkout=$out/vulkan
+	mkdir -p "$vkout/lib" "$vkout/icd.d" "$vkout/bin"
+	cp "$honeykrisp" "$vkout/lib/libvulkan_asahi.so"
+	cp "$(readlink -f "$vk_install/lib/libvulkan.so.1")" "$vkout/lib/libvulkan.so.1"
+	cp "$(readlink -f "$vk_install/lib/libwayland-client.so.0")" "$vkout/lib/libwayland-client.so.0"
+	cp "$(readlink -f "$vk_install/lib/libwayland-server.so.0")" "$vkout/lib/libwayland-server.so.0"
+	cp "$vk_install/lib/wayland-server-inproc.so" "$vkout/lib/"
+	cp "$vk_install/bin/vulkaninfo" "$vk_install/bin/vkcube" "$vkout/bin/"
+	${CROSS}strip --strip-unneeded "$vkout"/lib/*
+	${CROSS}strip --strip-debug "$vkout"/bin/*
+	manifest=$VK/mesa-install/boot/system/share/vulkan/icd.d/asahi_icd.aarch64.json
+	grep -q '"/boot/system/lib/libvulkan_asahi.so"' "$manifest" \
+		|| die "honeykrisp's manifest does not name /boot/system/lib/libvulkan_asahi.so"
+	sed 's|/boot/system/lib/libvulkan_asahi.so|/boot/system/non-packaged/lib/libvulkan_asahi.so|' \
+		"$manifest" > "$vkout/icd.d/asahi_icd.aarch64.json"
+	printf 'mesa %s\nhaiku %s\nwayland %s\nwayland-server %s\nvulkan-loader %s\nvulkan-tools %s\n' \
+		"$ASAHI_MESA_COMMIT" "$HAIKU_REVISION" "$WAYLAND_REV" "$WLS_COMMIT" "$VK_VERSION" "$VK_VERSION" \
+		> "$out/sources.txt"
 	echo "apple-agx: $(ls "$out" | tr '\n' ' ')"
+	echo "apple-agx/vulkan: $(cd "$vkout" && find . -type f | sort | tr '\n' ' ')"
 fi
 
 note "GL development files for app builds"

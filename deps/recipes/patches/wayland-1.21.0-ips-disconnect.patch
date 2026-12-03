@@ -1,0 +1,16 @@
+--- a/src/wayland-client.c	2024-09-16 05:24:01.000000000 +1000
++++ b/src/wayland-client.c	2026-12-04 03:44:58.777850274 +1100
+@@ -1367,6 +1367,13 @@
+ wl_display_disconnect(struct wl_display *display)
+ {
+ #ifdef __HAIKU__
++	/* air/OS: the in-process server's looper may still dispatch requests
++	 * of ours and send their events here; it stops before the display is
++	 * freed (servers without the entry point have nothing to stop) */
++	void (*client_disconnected)(void *client)
++		= dlsym(display->ips, "wl_ips_client_disconnected");
++	if (client_disconnected != NULL)
++		client_disconnected(display->client);
+ 	dlclose(display->ips);
+ #endif
+ 	wl_connection_destroy(display->connection);

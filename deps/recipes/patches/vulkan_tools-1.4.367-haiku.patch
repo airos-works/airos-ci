@@ -1,0 +1,115 @@
+diff --git a/cube/CMakeLists.txt b/cube/CMakeLists.txt
+index 7c9b778..e80f6fc 100644
+--- a/cube/CMakeLists.txt
++++ b/cube/CMakeLists.txt
+@@ -75,7 +75,7 @@ endif()
+ 
+ option(BUILD_WSI_DISPLAY_SUPPORT "Build DISPLAY WSI support" ${WSI_DISPLAY_DEFAULT_SETTING})
+ 
+-if (CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU")
++if (CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU|Haiku")
+     option(BUILD_WSI_XCB_SUPPORT "Build XCB WSI support" ON)
+     option(BUILD_WSI_XLIB_SUPPORT "Build Xlib WSI support" ON)
+     option(BUILD_WSI_WAYLAND_SUPPORT "Build Wayland WSI support" ON)
+@@ -179,7 +179,7 @@ elseif(ANDROID)
+     list(APPEND ENABLED_CUBE_PLATFORMS VK_USE_PLATFORM_ANDROID_KHR)
+ elseif(APPLE)
+     list(APPEND ENABLED_CUBE_PLATFORMS VK_USE_PLATFORM_METAL_EXT)
+-elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU")
++elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU|Haiku")
+     if(BUILD_WSI_XCB_SUPPORT)
+         list(APPEND ENABLED_CUBE_PLATFORMS VK_USE_PLATFORM_XCB_KHR)
+     endif()
+@@ -230,7 +230,7 @@ endif()
+ # a missing dependency on libpthread. While newer Ubuntu versions use a glibc version where libpthread
+ # is integrated into libc, older ubuntu's do not so we need to link threads directly in order for
+ # validation layers to be loadable.
+-if (CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU")
++if (CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU|Haiku")
+     find_package(Threads REQUIRED)
+ endif()
+ 
+@@ -246,7 +246,7 @@ elseif (ANDROID)
+ 
+     add_subdirectory(android)
+ 
+-elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU")
++elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU|Haiku")
+     add_executable(vkcube)
+     target_sources(vkcube PRIVATE
+         cube.c
+@@ -318,7 +318,7 @@ endif()
+ 
+ if(APPLE)
+     add_subdirectory(macOS/cubepp)
+-elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU")
++elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU|Haiku")
+     add_executable(vkcubepp
+                    cube.cpp
+                    ${PROJECT_SOURCE_DIR}/cube/cube.vert
+diff --git a/cube/cube.c b/cube/cube.c
+index 1ef4af8..30ed758 100644
+--- a/cube/cube.c
++++ b/cube/cube.c
+@@ -5115,7 +5115,7 @@ void android_main(struct android_app *app) {
+         }
+     }
+ }
+-#elif defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__QNX__) || defined(__GNU__)
++#elif defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__QNX__) || defined(__GNU__) || defined(__HAIKU__)
+ int main(int argc, char **argv) {
+     struct demo demo;
+ 
+diff --git a/cube/gettime.h b/cube/gettime.h
+index 0a697b4..3170b52 100644
+--- a/cube/gettime.h
++++ b/cube/gettime.h
+@@ -26,7 +26,7 @@
+ 
+ #include <windows.h>
+ 
+-#elif defined(__unix__) || defined(__linux) || defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__ANDROID__) || defined(__EPOC32__) || defined(__QNX__) || defined(__APPLE__)
++#elif defined(__unix__) || defined(__linux) || defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__ANDROID__) || defined(__EPOC32__) || defined(__QNX__) || defined(__APPLE__) || defined(__HAIKU__)
+ 
+ #include <time.h>
+ 
+@@ -51,7 +51,7 @@ uint64_t getTimeInNanoseconds(void) {
+         return count.QuadPart / (freq.QuadPart / ns_in_s);
+     }
+ 
+-#elif defined(__unix__) || defined(__linux) || defined(__linux__) || defined(__ANDROID__) || defined(__QNX__) || defined(__APPLE__)
++#elif defined(__unix__) || defined(__linux) || defined(__linux__) || defined(__ANDROID__) || defined(__QNX__) || defined(__APPLE__) || defined(__HAIKU__)
+     struct timespec currTime;
+     clock_gettime(CLOCK_MONOTONIC, &currTime);
+     return (uint64_t)currTime.tv_sec * ns_in_s + (uint64_t)currTime.tv_nsec;
+diff --git a/cube/haiku/linux/input.h b/cube/haiku/linux/input.h
+new file mode 100644
+index 0000000..dcf3879
+--- /dev/null
++++ b/cube/haiku/linux/input.h
+@@ -0,0 +1,12 @@
++/* Haiku: the evdev key and button codes vkcube's Wayland input code uses
++ * (Haiku's in-process Wayland server sends Linux codes). */
++#pragma once
++#define KEY_ESC 1
++#define KEY_SPACE 57
++#define KEY_UP 103
++#define KEY_LEFT 105
++#define KEY_RIGHT 106
++#define KEY_DOWN 108
++#define BTN_LEFT 0x110
++#define BTN_RIGHT 0x111
++#define BTN_MIDDLE 0x112
+diff --git a/vulkaninfo/CMakeLists.txt b/vulkaninfo/CMakeLists.txt
+index 0f96d4a..0b9da53 100644
+--- a/vulkaninfo/CMakeLists.txt
++++ b/vulkaninfo/CMakeLists.txt
+@@ -64,7 +64,7 @@ target_compile_definitions(vulkaninfo PRIVATE VK_ENABLE_BETA_EXTENSIONS VK_NO_PR
+ 
+ target_compile_definitions(vulkaninfo PRIVATE VK_USE_PLATFORM_DISPLAY_KHR)
+ 
+-if (CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU")
++if (CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|GNU|Haiku")
+     option(BUILD_WSI_XCB_SUPPORT "Build XCB WSI support" ON)
+     option(BUILD_WSI_XLIB_SUPPORT "Build Xlib WSI support" ON)
+     option(BUILD_WSI_WAYLAND_SUPPORT "Build Wayland WSI support" ON)
