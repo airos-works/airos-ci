@@ -606,7 +606,7 @@
     "base": "v1.76.0",
     "base_commit": "e982ff36668f5130d94b4f70409babb3d964df42",
     "branch": "airos",
-    "commit": "cf1686f1db81277958bf3c21e67b80a5d94285b3",
+    "commit": "91f986410172c439059ee64a320467651c95ba6d",
     "repo": "rclone",
     "upstream": "https://github.com/rclone/rclone.git",
     "url": "https://github.com/airos-works/rclone.git"
