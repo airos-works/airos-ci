@@ -264,7 +264,7 @@
     "base": "16b169b6994828b56ddb260985020fc0ddea15ed",
     "base_commit": "16b169b6994828b56ddb260985020fc0ddea15ed",
     "branch": "airos-25.3.6-asahi",
-    "commit": "30545d335de9cd39332742d57d4aa866d17e8c12",
+    "commit": "3a8c97b540a7721ae935c1f0e25a0859f66c0f25",
     "repo": "mesa",
     "upstream": null,
     "url": "https://github.com/airos-works/mesa.git"
