@@ -480,7 +480,7 @@
     "base": "0364da32d1bf9917ce48d42025682d49e8bfd204",
     "base_commit": "0364da32d1bf9917ce48d42025682d49e8bfd204",
     "branch": "vk-followups",
-    "commit": "6a91e23b48f410e4b5c98274d0b29ee839ad3228",
+    "commit": "032fdf09e8821ab42c38a367e4ba46c4d14bb11e",
     "repo": "wayland-server",
     "upstream": "https://github.com/X547/wayland-server.git",
     "url": "https://github.com/airos-works/wayland-server.git"
