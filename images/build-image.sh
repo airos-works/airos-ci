@@ -11,6 +11,19 @@
 #   rpi4    airos-rpi4.img     Raspberry Pi 4 and 5 SD card image (one image for
 #                              both, and the 400, 500, CM4 and CM5), boots directly
 #   cubie   airos-cubie.img    Radxa Cubie A7S SD card with its boot chain
+#   apple   airos-apple.img    Apple Silicon Macs with the M1 (Mac mini,
+#                              MacBook Air, 13" MacBook Pro, iMac): a bare
+#                              BFS partition image (4 KiB blocks, grows into
+#                              its partition) to be copied into a partition
+#                              named airOS, beside airos-apple-loader.efi,
+#                              the EFI loader for the Mac's EFI system
+#                              partition (the tree's
+#                              docs/apple-silicon/INSTALL.md). The tree's
+#                              @apple-airos profile as a product image (no
+#                              lab settings: APPLE_PRODUCT_IMAGE), from the
+#                              arm64 build directory and inputs, plus the
+#                              M1's GPU user land. No release yet: no System
+#                              Updater feed.
 #   riscv64 airos-riscv64.img  SD card for RISC-V boards with UEFI firmware,
 #                              with the boot chain of the ClockworkPi uConsole
 #                              and DevTerm R-01 (Allwinner D1). The system as
@@ -32,7 +45,7 @@ set -euo pipefail
 umask 002
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-TARGET=${1:?usage: build-image.sh x86_64|arm64|rpi4|cubie|riscv64 [ref]}
+TARGET=${1:?usage: build-image.sh x86_64|arm64|rpi4|cubie|riscv64|apple [ref]}
 REF=${2:-origin/master}
 case $TARGET in
 	x86_64) ARCH=x86_64 PROFILE=nightly-airos-x86_64 JAM_TARGET= IMAGE=airos-x86_64.iso ;;
@@ -40,6 +53,7 @@ case $TARGET in
 	rpi4)   ARCH=arm64 PROFILE=airos-rpi4 JAM_TARGET=airos-rpi-image IMAGE=airos-rpi4.img ;;
 	cubie)  ARCH=arm64 PROFILE=airos-cubie JAM_TARGET= IMAGE=airos-cubie.img ;;
 	riscv64) ARCH=riscv64 PROFILE=airos-riscv64 JAM_TARGET= IMAGE=airos-riscv64.img ;;
+	apple)  ARCH=arm64 PROFILE=apple-airos JAM_TARGET= IMAGE=airos-apple.img ;;
 	*) die "unknown target $TARGET" ;;
 esac
 # The build's record for the build dashboard (lib/status.py): opened before the
@@ -219,7 +233,7 @@ fi
 # revision, which also refuses a Mali CSF ABI that differs from the tree's
 # driver (deps/build-gl.sh; incremental like NVK). The Cubie's comes from
 # deps/build-cubie.sh below.
-if [[ $TARGET == arm64 || $TARGET == rpi4 ]]; then
+if [[ $TARGET == arm64 || $TARGET == rpi4 || $TARGET == apple ]]; then
 	build_stage "GL stack" "Mesa Panfrost, V3D and V3DV, libglvnd, GLU"
 	"$AIROS_CI/deps/build-gl.sh"
 fi
@@ -436,11 +450,15 @@ fi
 # GL stack, EGL vendor files, demos, firmware and add-ons staged by the deps
 # builds.
 gl=$AIROS_ROOT/image-inputs/$TARGET
+# The Mac's image takes the arm64 image's user land (libglvnd, the Mesa
+# library that draws in software, the demos, Terminal's renderer), and none
+# of the other machines' GPU firmware.
+[[ $TARGET != apple ]] || gl=$AIROS_ROOT/image-inputs/arm64
 [[ -d $gl/lib ]] && cp -a "$gl/lib/." "$WORK/libs/"
 [[ -d $gl/egl ]] && cp -a "$gl/egl/." "$WORK/egl/"
 [[ -d $gl/demos ]] && cp -a "$gl/demos/." "$WORK/demos/"
 [[ -d $gl/apps ]] && cp -a "$gl/apps/." "$WORK/apps/"
-[[ -d $gl/firmware ]] && cp -a "$gl/firmware/." "$WORK/firmware/"
+[[ $TARGET == apple || ! -d $gl/firmware ]] || cp -a "$gl/firmware/." "$WORK/firmware/"
 # arm64: Terminal's OpenGL renderer, built with the GL stack
 [[ -d $gl/add-ons ]] && cp -a "$gl/add-ons/." "$WORK/add-ons/"
 # x86_64: nvidia_rm, its accelerant, NVDEC and NVENC (deps/build-nvidia.sh), NVK
@@ -453,10 +471,13 @@ done
 # arm64: the Dragon's user land for system/non-packaged/adreno, which the boot
 # script links into place only where the adreno driver publishes the GPU
 [[ -z $dragon ]] || cp -a "$gl/adreno" "$WORK/adreno"
-# arm64: Apple M1's asahi EGL vendor (deps/build-gl.sh). No image of CI's
-# carries it: it is staged with the rest for the Haiku tree's Apple image
-# (@apple-airos), which is built from a copy of these inputs.
-[[ $TARGET != arm64 || ! -d $gl/apple-agx ]] || cp -a "$gl/apple-agx" "$WORK/apple-agx"
+# arm64: Apple M1's asahi EGL vendor and Vulkan driver (deps/build-gl.sh),
+# for the Mac's image (@apple-airos), which needs it; the arm64 ISO does not
+# carry it (yet).
+if [[ $TARGET == apple ]]; then
+	[[ -d $gl/apple-agx ]] || die "no M1 GPU user land in $gl/apple-agx (deps/build-gl.sh)"
+	cp -a "$gl/apple-agx" "$WORK/apple-agx"
+fi
 # x86_64: amdgpu_drm and amdgpu_firmwares (and nouveau_drm, amdxdna where
 # the linux-drm pin packages them), and the GPU user land of amdgpu_drm and
 # nouveau_drm for system/non-packaged/amdgpu (deps/build-amdgpu.sh), which
@@ -628,17 +649,20 @@ release=
 # package of a release, so that System Updater brings them with each release;
 # a tree that does not know AIROS_CI_SYSTEM_DEMOS gets both in
 # system/non-packaged/demos as before.
+# (apple is no release: its demos stay outside packages)
 system_gl=
 nonpackaged_demos=$WORK/demos
-if grep -q "^rule AirosMoveToPayload" "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig" \
+if [[ $TARGET != apple ]] \
+		&& grep -q "^rule AirosMoveToPayload" "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig" \
 		&& grep -q "AIROS_CI_SYSTEM_DEMOS" "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig"; then
 	system_gl=1
 	nonpackaged_demos=$WORK/no-nonpackaged-demos
 else
 	cp -a "$WORK/apps/." "$WORK/demos/"
 fi
-# (riscv64 is no release: nothing is published for System Updater to read)
-if [[ $TARGET != riscv64 ]] \
+# (riscv64 and apple are no releases: nothing is published for System
+# Updater to read)
+if [[ $TARGET != riscv64 && $TARGET != apple ]] \
 		&& grep -q "^rule AirosMoveToPayload" "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig"; then
 	release=$WORK/release-inputs
 	# arm64: the airos_release package moves an older install's HaikuPorts
@@ -687,6 +711,10 @@ if [[ $TARGET == rpi4 ]]; then
 fi
 [[ -f $HAIKU_SOURCE/tools/airos/ci/UserBuildConfig ]] \
 	|| die "$REF has no tools/airos/ci/UserBuildConfig"
+# (a tree from before the product image ignores APPLE_PRODUCT_IMAGE and would
+# build a lab image)
+[[ $TARGET != apple ]] || grep -q APPLE_PRODUCT_IMAGE "$HAIKU_SOURCE/tools/apple-silicon/UserBuildConfig" 2>/dev/null \
+	|| die "$REF cannot build a product Apple image (tools/apple-silicon/UserBuildConfig)"
 {
 	echo "# written by airos-ci images/build-image.sh"
 	echo "AIROS_CI_PACKAGES = $WORK/packages ;"
@@ -738,7 +766,16 @@ fi
 		echo "SuppressHaikuImagePackages ${file%%-[0-9]*} ;"
 		echo "AIROS_CI_BASE_PACKAGES += $file ;"
 	done
-	echo "include $HAIKU_SOURCE/tools/airos/ci/UserBuildConfig ;"
+	if [[ $TARGET == apple ]]; then
+		# The Mac's image definition includes the CI one itself. A product
+		# image: any lab setting stops the build; the image keeps the
+		# published name.
+		echo "APPLE_PRODUCT_IMAGE = 1 ;"
+		echo "APPLE_IMAGE_NAME = $IMAGE ;"
+		echo "include $HAIKU_SOURCE/tools/apple-silicon/UserBuildConfig ;"
+	else
+		echo "include $HAIKU_SOURCE/tools/airos/ci/UserBuildConfig ;"
+	fi
 } > UserBuildConfig
 rm -f "$BUILD/$IMAGE"
 # The build's attribute emulation (libroot_build) keeps a symlink's attributes
@@ -758,6 +795,10 @@ fi
 note "jam @$PROFILE $JAM_TARGET"
 build_stage "image" "jam @$PROFILE $JAM_TARGET"
 jam -q -j"$JOBS" "@$PROFILE" $JAM_TARGET
+if [[ $TARGET == apple ]]; then
+	# the loader a Mac's EFI system partition gets (EFI/BOOT/BOOTAA64.EFI)
+	jam -q -j"$JOBS" haiku_loader.efi
+fi
 if [[ $TARGET == cubie ]]; then
 	jam -q -j"$JOBS" '<build>fat_shell' haiku_loader.efi
 	CUBIE_BUILD=$BUILD CUBIE_BOOTLOADER_DIR=$gl/boot UBOOT_BIN=$gl/boot/u-boot.bin \
@@ -881,6 +922,13 @@ elif [[ -n $debug_failed ]]; then
 		|| echo "no jam log" > "$dest/debug-kernel/build-failed.txt"
 fi
 ( cd "$dest" && sha256sum "$IMAGE.xz" > "$IMAGE.xz.sha256" )
+if [[ $TARGET == apple ]]; then
+	loader=$(find "$BUILD/objects/haiku/arm64" -name haiku_loader.efi -path '*/release/*' \
+		| head -n 1)
+	[[ -n $loader ]] || die "no haiku_loader.efi in $BUILD"
+	cp "$loader" "$dest/airos-apple-loader.efi"
+	( cd "$dest" && sha256sum airos-apple-loader.efi > airos-apple-loader.efi.sha256 )
+fi
 image_sha=$(sha256sum "$BUILD/$IMAGE" | cut -d' ' -f1)
 # The airos-ci revision that made the image: its fork pins, Office and Media
 # pins and recipes; "modified" when the checkout had uncommitted changes.

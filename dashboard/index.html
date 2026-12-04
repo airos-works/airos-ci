@@ -105,6 +105,7 @@ tr:last-child td { border-bottom: 0; }
     <button class="primary" data-build="rpi4">Raspberry Pi</button>
     <button class="primary" data-build="cubie">Cubie A7S</button>
     <button class="primary" data-build="riscv64">RISC-V</button>
+    <button class="primary" data-build="apple">Apple Silicon</button>
     <button class="primary" data-build="all">All 3</button>
     <label class="clean"><input type="checkbox" id="clean"> Clean build (Haiku from scratch; much slower)</label>
   </div>
@@ -123,7 +124,7 @@ tr:last-child td { border-bottom: 0; }
 </main>
 <div id="zoom"><img alt=""></div>
 <script>
-const ORDER = ["x86_64", "arm64", "rpi4", "cubie", "riscv64"];
+const ORDER = ["x86_64", "arm64", "rpi4", "cubie", "riscv64", "apple"];
 const ORIGIN = {web: "dashboard", ci: "CI (GitHub)", shell: "shell"};
 let state = null, logId = null;
 

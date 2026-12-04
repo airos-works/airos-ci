@@ -13,6 +13,12 @@
 #   arm64   qemu-system-aarch64 (virt, UEFI firmware), the ISO as a USB disk,
 #           with an empty NVMe drive the boot device scan must get through
 #           (the ROCK 5 starts from NVMe)
+#   apple   as arm64, from a stick made of the image (a bare BFS partition
+#           image) behind an EFI system partition with the published
+#           airos-apple-loader.efi as EFI/BOOT/BOOTAA64.EFI, which is how a
+#           Mac's U-Boot starts it. QEMU has no Apple machine: this shows the
+#           image boots to the desktop and that the Apple drivers keep out of
+#           the way elsewhere, nothing about a Mac.
 #   riscv64 qemu-system-riscv64 (virt, one CPU and 1 GiB as the ClockworkPi
 #           R-01 has; OpenSBI and U-Boot in S-mode as the UEFI firmware), the
 #           SD image as a virtio disk, twice: on QEMU's generic CPU and on its
@@ -57,7 +63,11 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-TARGET=${1:?usage: smoke-test.sh x86_64|arm64|rpi4|cubie|riscv64 [image dir]}
+TARGET=${1:?usage: smoke-test.sh x86_64|arm64|rpi4|cubie|riscv64|apple [image dir]}
+# The build directory whose tools (bfs_shell, package) read the image: the
+# Mac's image is built in the arm64 one.
+BUILD_NAME=$TARGET
+[[ $TARGET != apple ]] || BUILD_NAME=arm64
 DIR=${2:-$AIROS_ARTIFACTS/images/$TARGET/latest}
 DIR=$(readlink -f "$DIR")
 TIMEOUT=${SMOKE_TIMEOUT:-240}
@@ -86,7 +96,7 @@ image_bytes=$(xz --robot --list "$image" | awk '$1 == "totals" {print $5}')
 required=$((image_bytes + 1024 * 1024 * 1024))
 [[ ! -f $DIR/debug-kernel/haiku.hpkg ]] || ((required += image_bytes))
 if (( $(df -B1 --output=avail "$TMPDIR" | tail -1) < required )); then
-	build_dir=$AIROS_BUILD/haiku-$TARGET
+	build_dir=$AIROS_BUILD/haiku-$BUILD_NAME
 	(( $(df -B1 --output=avail "$build_dir" | tail -1) >= required )) \
 		|| die "smoke test needs $required bytes in $TMPDIR or $build_dir"
 	note "low space in $TMPDIR; using $build_dir for the smoke test"
@@ -98,7 +108,7 @@ xz -dc "$image" > "$work/image"
 
 # Verify the design editor and its build gate in the finished BFS on every
 # target that has the applications (riscv64 has none yet).
-tools=$AIROS_BUILD/haiku-$TARGET/objects/linux/x86_64/release/tools
+tools=$AIROS_BUILD/haiku-$BUILD_NAME/objects/linux/x86_64/release/tools
 [[ $TARGET == riscv64 ]] || python3 "$AIROS_CI/images/image-package.py" require "$work/image" "$tools" figcraft \
     apps/FigCraft bin/figcraft-cli data/deskbar/menu/Developer/FigCraft
 
@@ -198,7 +208,7 @@ PY_CONFIG
 	tail -n 1 "$DIR/smoke.log"
 	# The drivers of both boards (haiku) and the Wi-Fi and Bluetooth firmware
 	# their CYW43455 needs (airos_payload), from the image itself.
-	tools=$AIROS_BUILD/haiku-$TARGET/objects/linux/x86_64/release/tools
+	tools=$AIROS_BUILD/haiku-$BUILD_NAME/objects/linux/x86_64/release/tools
 	[[ -x $tools/bfs_shell/bfs_shell ]] || die "no bfs_shell in $tools for the package checks"
 	drivers=add-ons/kernel/drivers
 	python3 "$AIROS_CI/images/image-package.py" require "$work/image" "$tools" haiku \
@@ -229,7 +239,7 @@ fi
 # run once at boot (images/guest-tests.py); bfs_shell is the image build's.
 guest_tests=
 if [[ -d $DIR/guest-tests && -n $(ls -A "$DIR/guest-tests") ]]; then
-	tools=$AIROS_BUILD/haiku-$TARGET/objects/linux/x86_64/release/tools
+	tools=$AIROS_BUILD/haiku-$BUILD_NAME/objects/linux/x86_64/release/tools
 	[[ -x $tools/bfs_shell/bfs_shell ]] || die "no bfs_shell in $tools for the guest tests"
 	python3 "$AIROS_CI/images/guest-tests.py" inject "$work/image" "$tools" "$DIR/guest-tests"
 	guest_tests=$DIR/guest-tests
@@ -240,11 +250,35 @@ fi
 # (images/image-package.py checks that its kernel is level 2).
 kdebug=
 if [[ -f $DIR/debug-kernel/haiku.hpkg ]]; then
-	tools=$AIROS_BUILD/haiku-$TARGET/objects/linux/x86_64/release/tools
+	tools=$AIROS_BUILD/haiku-$BUILD_NAME/objects/linux/x86_64/release/tools
 	cp --sparse=always "$work/image" "$work/image-kdebug2"
 	python3 "$AIROS_CI/images/image-package.py" replace "$work/image-kdebug2" "$tools" \
 		"$DIR/debug-kernel/haiku.hpkg" --kernel-debug-level 2
 	kdebug=1
+fi
+
+# The Mac's image: a stick with an EFI system partition (64 MiB, the loader)
+# ahead of the BFS partition (the image, guest tests and all), GPT.
+if [[ $TARGET == apple ]]; then
+	loader=$DIR/airos-apple-loader.efi
+	[[ -f $loader ]] || die "no airos-apple-loader.efi in $DIR"
+	bfs_bytes=$(stat -c %s "$work/image")
+	(( bfs_bytes % 512 == 0 )) || die "the image is no whole number of sectors"
+	rm -f "$work/esp.img"
+	truncate -s 64M "$work/esp.img"
+	mkfs.vfat -F 32 -n AIROSEFI "$work/esp.img" > /dev/null
+	mmd -i "$work/esp.img" ::/EFI ::/EFI/BOOT
+	mcopy -i "$work/esp.img" "$loader" ::/EFI/BOOT/BOOTAA64.EFI
+	truncate -s $(( (1 + 64 + 1) * 1048576 + bfs_bytes )) "$work/stick"
+	/sbin/sfdisk -q "$work/stick" <<-SFDISK
+		label: gpt
+		start=2048, size=131072, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI"
+		start=133120, size=$(( bfs_bytes / 512 )), type=42465331-3BA3-10F1-802A-4861696B7521, name="airOS"
+	SFDISK
+	dd if="$work/esp.img" of="$work/stick" bs=1M seek=1 conv=notrunc,sparse status=none
+	dd if="$work/image" of="$work/stick" bs=1M seek=65 conv=notrunc,sparse status=none
+	mv "$work/stick" "$work/image"
+	rm -f "$work/esp.img"
 fi
 
 # overlay NAME BASE: a copy-on-write disk ($work/NAME.qcow2) of the image BASE,
@@ -318,7 +352,7 @@ qemu_for() {
 				-device usb-storage,$xhci_stick,drive=stick,removable=on
 				-vga std)
 			usb_ports=(24 25 26) ;;
-		arm64/uefi-usb|cubie/uefi-usb)
+		arm64/uefi-usb|cubie/uefi-usb|apple/uefi-usb)
 			fw=/usr/share/AAVMF/AAVMF_CODE.fd
 			[[ -f $fw ]] || fw=/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
 			cp /usr/share/AAVMF/AAVMF_VARS.fd "$work/vars.fd" 2>/dev/null || truncate -s 64M "$work/vars.fd"
@@ -444,7 +478,7 @@ boot() {
 
 case $TARGET in
 	x86_64) boots=(bios-cd uefi-usb uefi-nvme) ;;
-	arm64|cubie) boots=(uefi-usb) ;;
+	arm64|cubie|apple) boots=(uefi-usb) ;;
 	riscv64)
 		"$AIROS_CI/sdk/build-riscv64-host.sh" > /dev/null
 		boots=(uefi-virtio uefi-virtio-c906)

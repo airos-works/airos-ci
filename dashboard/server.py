@@ -50,15 +50,18 @@ TARGETS = {
               "arch": "arm64"},
     "rpi4": {"label": "Raspberry Pi 4 and 5", "for": "SD card for Balena Etcher (Pi 4, 400, 5, 500); boots with no install",
              "arch": "arm64"},
+    "apple": {"label": "Apple Silicon", "for": "Macs with the M1: a partition image and the EFI loader "
+              "(docs/apple-silicon/INSTALL.md in the Haiku tree)",
+              "arch": "arm64"},
     "riscv64": {"label": "RISC-V", "for": "SD card for RISC-V boards with UEFI, with the ClockworkPi R-01's boot chain; "
                 "built and smoke-tested, not published",
                 "arch": "riscv64"},
 }
 # Until there is history: rough active build times in seconds.
 DEFAULT_SECONDS = {("x86_64", False): 900, ("arm64", False): 1000, ("rpi4", False): 700, ("cubie", False): 1000,
-                   ("riscv64", False): 900,
+                   ("riscv64", False): 900, ("apple", False): 1000,
                    ("x86_64", True): 3000, ("arm64", True): 3300, ("rpi4", True): 3300, ("cubie", True): 4000,
-                   ("riscv64", True): 2400}
+                   ("riscv64", True): 2400, ("apple", True): 3300}
 PASSIVE = ("queued", "done", "failed", "cancelled")
 start_lock = threading.Lock()
 
