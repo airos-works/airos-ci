@@ -21,7 +21,7 @@ def gh(*args, data=None):
 
 def validate(directory, target):
     manifest = json.loads((directory / 'manifest.json').read_text())
-    expected = f'airos-{target}.img' if target in ('rpi4', 'cubie') else f'airos-{target}.iso'
+    expected = f'airos-{target}.img' if target in ('rpi4', 'cubie', 'apple') else f'airos-{target}.iso'
     if manifest['target'] != target or manifest['image'] != expected:
         raise ValueError('Image target does not match manifest')
     commit = manifest['haiku']['commit']
@@ -55,12 +55,24 @@ def validate(directory, target):
     # both boards' boot files, config.txt sections, drivers and firmware.
     if target == 'rpi4' and 'of the Pi 4 and Pi 5' not in smoke:
         raise ValueError('The Pi smoke test must check the Pi 4 and the Pi 5')
-    return manifest, [image, checksum, directory / 'manifest.json'], digest
+    files = [image, checksum, directory / 'manifest.json']
+    # The Mac's image is a partition image: its EFI loader, for the Mac's EFI
+    # system partition, is published beside it.
+    if target == 'apple':
+        loader = directory / 'airos-apple-loader.efi'
+        loader_sum = directory / 'airos-apple-loader.efi.sha256'
+        fields = loader_sum.read_text().strip().split()
+        with loader.open('rb') as f:
+            loader_digest = hashlib.file_digest(f, 'sha256').hexdigest()
+        if len(fields) != 2 or fields[1].lstrip('*') != loader.name or fields[0] != loader_digest:
+            raise ValueError('Loader checksum mismatch')
+        files += [loader, loader_sum]
+    return manifest, files, digest
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('target', choices=['x86_64', 'arm64', 'rpi4', 'cubie'])
+    parser.add_argument('target', choices=['x86_64', 'arm64', 'rpi4', 'cubie', 'apple'])
     parser.add_argument('directory', type=Path)
     parser.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY', 'airos-works/haiku'))
     parser.add_argument('--check', action='store_true')
@@ -77,6 +89,12 @@ def main():
             'Wi-Fi/Bluetooth firmware of both the Raspberry Pi 4 and the Raspberry Pi 5, checked. '
             'This CI check does not boot a physical Pi.')
     boards = ' (one SD card image for the Raspberry Pi 4, 400, CM4, 5, 500 and CM5)' if args.target == 'rpi4' else ''
+    if args.target == 'apple':
+        boards = (' (Macs with the Apple M1: Mac mini, MacBook Air, 13-inch MacBook Pro, iMac; a partition '
+                  'image for a partition named airOS, and `airos-apple-loader.efi` for the EFI system '
+                  'partition: see docs/apple-silicon/INSTALL.md)')
+        test = ('Booted to the desktop in QEMU from a stick made of the image and the loader. '
+                'QEMU is no Mac: this says nothing about any Mac.')
     recipe = manifest.get('recipe', {}).get('commit', '')
     recipe_line = (f'Build recipe: [airos-ci {recipe[:10]}](https://github.com/airos-works/airos-ci/commit/{recipe})'
                    f'{" with local changes" if manifest["recipe"].get("modified") else ""}.\n\n'
