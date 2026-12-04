@@ -48,10 +48,78 @@ index 7c9b778..e80f6fc 100644
                     cube.cpp
                     ${PROJECT_SOURCE_DIR}/cube/cube.vert
 diff --git a/cube/cube.c b/cube/cube.c
-index 1ef4af8..30ed758 100644
+index 1ef4af8..90eb2ca 100644
 --- a/cube/cube.c
 +++ b/cube/cube.c
-@@ -5115,7 +5115,7 @@ void android_main(struct android_app *app) {
+@@ -141,6 +141,21 @@ void DbgMsg(char *fmt, ...) {
+ }
+ #endif
+ 
++#if defined(__HAIKU__)
++// air/OS: a lost device (the GPU refused the work: VK_ERROR_DEVICE_LOST) ends
++// the cube with a message. Release builds have no asserts, and the frame
++// loop went on calling Vulkan with the error.
++#define DEVICE_LOST_EXIT(err)                                                   \
++    do {                                                                        \
++        if ((err) == VK_ERROR_DEVICE_LOST) {                                    \
++            fprintf(stderr, "vkcube: VK_ERROR_DEVICE_LOST: the GPU is lost\n"); \
++            exit(1);                                                            \
++        }                                                                       \
++    } while (0)
++#else
++#define DEVICE_LOST_EXIT(err) ((void)(err))
++#endif
++
+ /*
+  * structure to track all objects related to a texture.
+  */
+@@ -824,9 +839,11 @@ static void demo_flush_init_cmd(struct demo *demo) {
+                                 .pSignalSemaphores = NULL};
+ 
+     err = vkQueueSubmit(demo->graphics_queue, 1, &submit_info, fence);
++    DEVICE_LOST_EXIT(err);
+     assert(!err);
+ 
+     err = vkWaitForFences(demo->device, 1, &fence, VK_TRUE, UINT64_MAX);
++    DEVICE_LOST_EXIT(err);
+     assert(!err);
+ 
+     vkFreeCommandBuffers(demo->device, demo->cmd_pool, 1, cmd_bufs);
+@@ -1163,7 +1180,8 @@ static void demo_draw(struct demo *demo) {
+     SubmissionResources current_submission = demo->submission_resources[demo->current_submission_index];
+ 
+     // Ensure no more than FRAME_LAG renderings are outstanding
+-    vkWaitForFences(demo->device, 1, &current_submission.fence, VK_TRUE, UINT64_MAX);
++    err = vkWaitForFences(demo->device, 1, &current_submission.fence, VK_TRUE, UINT64_MAX);
++    DEVICE_LOST_EXIT(err);
+ 
+     uint32_t current_swapchain_image_index;
+     bool acquired_suboptimal_swapchain = false;
+@@ -1171,6 +1189,7 @@ static void demo_draw(struct demo *demo) {
+         // Get the index of the next available swapchain image:
+         err = vkAcquireNextImageKHR(demo->device, demo->swapchain, UINT64_MAX, current_submission.image_acquired_semaphore,
+                                     VK_NULL_HANDLE, &current_swapchain_image_index);
++        DEVICE_LOST_EXIT(err);
+ 
+         if (err == VK_ERROR_OUT_OF_DATE_KHR) {
+             // demo->swapchain is out of date (e.g. the window was resized) and
+@@ -1237,6 +1256,7 @@ static void demo_draw(struct demo *demo) {
+     submit_info.signalSemaphoreCount = 1;
+     submit_info.pSignalSemaphores = &current_swapchain_resource.draw_complete_semaphore;
+     err = vkQueueSubmit(demo->graphics_queue, 1, &submit_info, current_submission.fence);
++    DEVICE_LOST_EXIT(err);
+     assert(!err);
+ 
+     if (demo->separate_present_queue) {
+@@ -1340,6 +1360,7 @@ static void demo_draw(struct demo *demo) {
+     }
+ 
+     err = vkQueuePresentKHR(demo->present_queue, &present);
++    DEVICE_LOST_EXIT(err);
+     demo->current_submission_index += 1;
+     demo->current_submission_index %= FRAME_LAG;
+     demo->first_swapchain_frame = false;
+@@ -5115,7 +5136,7 @@ void android_main(struct android_app *app) {
          }
      }
  }

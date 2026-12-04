@@ -264,7 +264,7 @@
     "base": "16b169b6994828b56ddb260985020fc0ddea15ed",
     "base_commit": "16b169b6994828b56ddb260985020fc0ddea15ed",
     "branch": "airos-25.3.6-asahi",
-    "commit": "8c033eadc886778a6ab2155a0f3b553d5d8a541a",
+    "commit": "106bfdbaddffc35a402a4b853054039296a97c04",
     "repo": "mesa",
     "upstream": null,
     "url": "https://github.com/airos-works/mesa.git"
@@ -479,8 +479,8 @@
   "wayland-server": {
     "base": "0364da32d1bf9917ce48d42025682d49e8bfd204",
     "base_commit": "0364da32d1bf9917ce48d42025682d49e8bfd204",
-    "branch": "airos",
-    "commit": "3929694b20328267a4eb498e323a0f932c816226",
+    "branch": "vk-followups",
+    "commit": "6a91e23b48f410e4b5c98274d0b29ee839ad3228",
     "repo": "wayland-server",
     "upstream": "https://github.com/X547/wayland-server.git",
     "url": "https://github.com/airos-works/wayland-server.git"
