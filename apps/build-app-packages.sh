@@ -1350,8 +1350,9 @@ PY
 	[[ -n $sources ]] || die "no source list in Summit's tools/build-modern-browser.py"
 	local private=$SYSROOT/boot/system/develop/headers/private
 	# -g1: line tables for crash reports (kept by keep_symbols; the package
-	# is stripped).
-	local flags=(-std=c++23 -O2 -g1 -Wall -Wextra -Wno-multichar -DBUILDING_HAIKU__=1
+	# is stripped). -fstack-protector-strong: libroot has the guard and
+	# __stack_chk_fail (summit#458).
+	local flags=(-std=c++23 -O2 -g1 -fstack-protector-strong -Wall -Wextra -Wno-multichar -DBUILDING_HAIKU__=1
 		-I"$work/engine/include" -DSUMMIT_MODERN_WEBKIT=1 -I"$SRC/src" -I"$SRC/vendor"
 		-I"$private/netservices" -I"$private" -I"$FARM/include"
 		-I"$FARM/include/scintilla" -I"$FARM/include/lexilla")
