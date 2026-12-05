@@ -16,6 +16,9 @@
 # OWNER/REPO (the job's own GITHUB_TOKEN reaches only the repository it runs
 # in, and a push made with it would not start the site's workflow anyway).
 # GH_TOKEN reads the releases; GITHUB_SHA is the commit just published.
+# WEBSITE_RELEASE names the rolling release that commit was published to
+# (default "latest", the air/OS packages; Summit's Android build passes
+# "latest-android").
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
@@ -24,6 +27,12 @@ repo=${1:?usage: update-website.sh OWNER/REPO}
 [[ -n ${WEBSITE_DEPLOY_KEY:-} ]] \
 	|| die "no deploy key for $repo (the caller's website-deploy-key secret is empty): its download links are stale"
 short=${GITHUB_SHA:0:7}
+release=${WEBSITE_RELEASE:-latest}
+case $release in
+	latest) label="Summit $short" ;;
+	latest-android) label="Summit for Android $short" ;;
+	*) label="Summit $short ($release)" ;;
+esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -36,7 +45,7 @@ github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okW
 EOF
 export GIT_SSH_COMMAND="ssh -F /dev/null -i $work/key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$work/known_hosts -o ConnectTimeout=20"
 
-note "website $repo -> $short"
+note "website $repo -> $short ($release)"
 site=$work/site
 git clone -q --depth 1 "git@github.com:$repo.git" "$site" 2>"$work/clone.log" \
 	|| git clone -q --depth 1 "ssh://git@ssh.github.com:443/$repo.git" "$site" \
@@ -48,16 +57,16 @@ ci_git() { git -c user.name="air/OS CI" -c user.email="airos-ci@users.noreply.gi
 for attempt in 1 2 3 4 5; do
 	# --commit: fail unless the release it reads is this build's (the API can
 	# lag a release made seconds ago), rather than commit the one before.
-	if python3 scripts/sync.py --strict --commit "$GITHUB_SHA"; then
+	if python3 scripts/sync.py --strict --commit "$GITHUB_SHA" --release "$release"; then
 		if git diff --quiet -- data/releases.json; then
-			echo "website has $short already"
+			echo "website has $short ($release) already"
 			exit 0
 		fi
 		# What the site's own workflow runs before it deploys: a snapshot the
 		# pages cannot be built from stays out of its main branch.
 		python3 scripts/build.py > /dev/null
 		python3 scripts/check.py
-		ci_git commit -q -m "Downloads: Summit $short" -- data/releases.json
+		ci_git commit -q -m "Downloads: $label" -- data/releases.json
 		if git push -q origin "HEAD:$branch"; then
 			echo "website pushed: $(git rev-parse --short HEAD), the site deploys from it"
 			exit 0
