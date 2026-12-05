@@ -486,10 +486,10 @@
     "url": "https://github.com/airos-works/wayland-server.git"
   },
   "webkit": {
-    "base": "00991b6cdc59937da6076c69a22ae6a9460a4445",
-    "base_commit": "00991b6cdc59937da6076c69a22ae6a9460a4445",
-    "branch": "summit-00991b6c",
-    "commit": "ed564c8474dd08c705508199433dbf95be0c1b77",
+    "base": "d36e87a2582f476571668d723734a54bc3955ef4",
+    "base_commit": "d36e87a2582f476571668d723734a54bc3955ef4",
+    "branch": "summit-d36e87a2",
+    "commit": "a7039e1bfa99a2dff31711caf22e642d00acd3af",
     "repo": "WebKit",
     "upstream": "https://github.com/WebKit/WebKit.git",
     "url": "https://github.com/airos-works/WebKit.git"
