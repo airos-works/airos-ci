@@ -5,6 +5,11 @@
 # default branch:
 #   1. replaces the assets of the rolling GitHub release "latest" (a
 #      prerelease whose tag is moved to the built commit) with PACKAGEs;
+#      Also attaches SHA256SUMS ("HASH  FILE" for each package, named as the
+#      package names itself), which the owner signs offline with minisign
+#      (SHA256SUMS.minisig, Summit's tools/release/sign-release.sh); Summit's
+#      updater installs only releases with a valid signature once its release
+#      key is compiled in (summit#410);
 #   2. rewrites the "Latest builds" section of README.md (between the
 #      airos-ci markers; added before the first "## " heading if missing)
 #      with links to them, and pushes that as a "[skip ci]" commit.
@@ -66,11 +71,15 @@ notes=$(mktemp)
 	echo
 	echo "$INSTALL_TEXT"
 } > "$notes"
+sums_dir=$(mktemp -d)
+for package in "$@"; do
+	echo "$(sha256sum "$package" | cut -d' ' -f1)  $(basename "$package")"
+done > "$sums_dir/SHA256SUMS"
 # Recreate the release so the tag follows the built commit and old assets go.
 gh release delete "$TAG" --cleanup-tag --yes >/dev/null 2>&1 || true
 gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
-	--title "$TITLE" --notes-file "$notes" "$@"
-rm -f "$notes"
+	--title "$TITLE" --notes-file "$notes" "$@" "$sums_dir/SHA256SUMS"
+rm -rf "$notes" "$sums_dir"
 
 # The asset names as GitHub stored them (it may rewrite characters such as ~).
 assets=$(gh release view "$TAG" --json assets --jq '.assets[] | "\(.name)\t\(.url)"')
@@ -88,6 +97,8 @@ for line in assets.splitlines():
     if not line.strip():
         continue
     name, url = line.split('\t')
+    if not name.endswith('.hpkg'):
+        continue
     arch = 'x86_64' if name.endswith('x86_64.hpkg') else 'arm64' if name.endswith('arm64.hpkg') else '?'
     rows.append((arch, name, url))
 rows.sort()
