@@ -165,7 +165,7 @@
     "base": "v1.7.0",
     "base_commit": "faa23f21fc677af5792825dc30cb1ccef4bf33a6",
     "branch": "airos-1.7.0",
-    "commit": "b202d11502d1b61ee73ca533513b39fafffd501f",
+    "commit": "1f94edd524688c29daf17dafea5eb6699f680812",
     "repo": "libglvnd",
     "upstream": "https://github.com/NVIDIA/libglvnd.git",
     "url": "https://github.com/airos-works/libglvnd.git"
