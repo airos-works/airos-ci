@@ -291,7 +291,7 @@
     "base": "b28d7c6866821b2a70abc0fa0e67b70461bd9da4",
     "base_commit": "b28d7c6866821b2a70abc0fa0e67b70461bd9da4",
     "branch": "airos-nvk-r2",
-    "commit": "6121f4a11e28a839b4e96863e36150bd71b8c234",
+    "commit": "7a66ce63f65329c99cb4822f60794282b6f1c4d8",
     "repo": "mesa-nvk",
     "upstream": "https://github.com/X547/mesa.git",
     "url": "https://github.com/airos-works/mesa-nvk.git"
