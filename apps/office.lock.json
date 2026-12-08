@@ -1,6 +1,6 @@
 {
   "clipper": {"repository": "https://github.com/airos-works/clipper.git", "commit": "56f3b9d57f0ce9c3f64bb70c1e55a259af0a392e", "binary": "Clipper"},
-  "msga": {"repository": "https://github.com/airos-works/msga.git", "commit": "aa26df3dafadcf2b6001af6e8c9dee3edd0f087f", "branch": "airos", "binary": "MSGA"},
+  "msga": {"repository": "https://github.com/airos-works/msga.git", "commit": "5aeafaee780e9b924e559c95d688143d29a61cce", "branch": "airos", "binary": "MSGA"},
   "wordcraft": {"repository": "https://github.com/airos-works/wordcraft.git", "commit": "e056914e0fb2e9577f0fc4943b4f90216b9aa36a", "binary": "WordCraft"},
   "gridcraft": {"repository": "https://github.com/airos-works/gridcraft.git", "commit": "3f3c9a19e18b71a460a2c50b1b3094a55f7c3a2a", "binary": "GridCraft"},
   "deckcraft": {"repository": "https://github.com/airos-works/deckcraft.git", "commit": "9cdbe27a18d3d2401eba2efda16f496b242216ce", "binary": "DeckCraft"},
