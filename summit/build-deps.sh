@@ -213,7 +213,7 @@ r_libpsl() {
 }
 r_curl() {
 	autoreconf -fi
-	ac --with-openssl --with-nghttp2="$P" --with-zlib="$P" --without-libpsl \
+	ac --enable-websockets --with-openssl --with-nghttp2="$P" --with-zlib="$P" --without-libpsl \
 		--without-brotli --without-zstd --without-libidn2 --disable-ldap --disable-manual \
 		--disable-docs --with-ca-bundle="$CA_BUNDLE" \
 		--without-ca-path LIBS=-lnetwork
