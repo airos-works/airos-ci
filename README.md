@@ -498,7 +498,7 @@ through locks:
 ## The Summit build server
 
 **airos-summit** (Cisco UCS C240 M4SX, two Xeon E5-2680 v4: 56 threads,
-88 GB; Ubuntu 26.04; `airos-summit.local`, DHCP on its 10 GbE port) builds
+104 GB; Ubuntu 26.04; `airos-summit.local`, DHCP on its 10 GbE port) builds
 Summit and nothing else, since 21 November 2026: an engine build used most
 of airos-build's memory beside the image and application builds (the kernel
 killed runners there several times). Summit's workflow
@@ -559,13 +559,19 @@ Setting it up again:
    media reads at 1 MB/s and failed under the installer.
 2. On the server: `sudo server/setup-summit-server.sh` (the RAID10, the
    `airos` group and `ghrunner`, the packages of `server/provision.sh`, swap,
-   the rsync daemon, the SSH key).
+   the memory guard, the rsync daemon, the SSH key). The memory guard gives
+   the CI runner and Docker's containers one budget, `builds.slice` (all but
+   7 GB of the memory: 92 GB), and logins `user.slice` (40 GB), neither of
+   which may swap: builds that want more lose a compile to the OOM killer
+   instead of swapping the server to a standstill.
 3. On airos-build: `install -m 755 server/summit-sdk-serve.sh
    ~/.local/bin/summit-sdk-serve`, and the key line the set-up printed into
    `~/.ssh/authorized_keys`.
 4. The runner: `RUNNER_LABEL=airos-summit
    RUNNER_ENV='AIROS_SDK_FROM=USER@airos-build.local ENGINE_JOBS=32'
-   runner/register-runner.sh summit airos-summit.local`.
+   runner/register-runner.sh summit airos-summit.local`, then
+   `sudo server/setup-summit-server.sh` again, which puts the runner into
+   `builds.slice`.
 5. Optionally copy Summit's trees from another server with their owners and
    times (`/data1/airos/{src,build}/webkit-*`, `/data1/airos/summit`,
    `/data2/airos/work/summit-deps-*`, `/data2/airos/cache/forks`, the symbol

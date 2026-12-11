@@ -7,7 +7,7 @@
 #
 #   sudo server/setup-summit-server.sh
 #
-# The machine: a Cisco UCS C240 M4SX, two Xeon E5-2680 v4 (56 threads), 88 GB,
+# The machine: a Cisco UCS C240 M4SX, two Xeon E5-2680 v4 (56 threads), 104 GB,
 # a pass-through SAS HBA with
 #   3 x 600 GB    one RAID1, / (the installer makes it; an EFI system
 #                 partition on each disk)
@@ -23,12 +23,15 @@
 #   - the airos group and the ghrunner user, with the IDs they have on
 #     airos-build, and the trees lib/env.sh names
 #   - the packages of server/provision.sh, and a swap file
+#   - the memory guard: builds.slice (the CI runner and Docker) and user.slice
+#     (logins, by-hand builds) each get a budget and may not swap
 #   - an rsync daemon that lets the main build server (MAIN_IP) read the
 #     trees: summit/take-packages.sh there takes the packages and symbols
 #   - an SSH key for ghrunner, which summit/sync-sdk.sh reads the SDKs of the
 #     main build server with; its public half goes into authorized_keys there
 #     with server/summit-sdk-serve.sh as its command (printed at the end)
-# Then register the runner (runner/register-runner.sh, RUNNER_LABEL=airos-summit).
+# Then register the runner (runner/register-runner.sh, RUNNER_LABEL=airos-summit)
+# and run this again, which puts the runner into builds.slice.
 set -euo pipefail
 [[ $EUID == 0 ]] || exec sudo WIPE="${WIPE:-}" MAIN_IP="${MAIN_IP:-}" "$0" "$@"
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -36,6 +39,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 USER_NAME=${USER_NAME:-jmgasper}
 MAIN_IP=${MAIN_IP:-192.168.1.200}       # airos-build
 SWAP_GB=${SWAP_GB:-32}
+# Memory budgets (see "memory guard"): the builds get all but BUILDS_RESERVE_GB
+# of the memory, logins and by-hand builds USER_MEM_GB.
+BUILDS_RESERVE_GB=${BUILDS_RESERVE_GB:-7}
+USER_MEM_GB=${USER_MEM_GB:-40}
 MD=/dev/md/data
 MNT=/data
 
@@ -194,6 +201,51 @@ if ! swapon --show=NAME --noheadings | grep -qx /swap.img; then
 	swapon /swap.img
 fi
 swapon --show
+
+note "memory guard"
+# Two engine builds at once (CI's and a by-hand one) swapped the server to a
+# standstill twice on 3 December 2026: sshd stopped answering, the runner lost
+# its job, and only a reset brought it back. Now the CI runner and every Docker
+# container (daemon.json cgroup-parent) share builds.slice, logins user.slice;
+# neither may swap, so a build that wants more than its budget has its biggest
+# compile killed instead. CI's air/OS engine build at 32 jobs peaks at 60-66 GB
+# and has reached 81 GB plus 15 GB of swap. A killed CI build wants fewer
+# jobs, not a bigger budget. Sized on 11 December 2026 at 104 GB: 92 + 40.
+mem_gib=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
+builds_gb=$(( mem_gib - BUILDS_RESERVE_GB ))
+cat > /etc/systemd/system/builds.slice <<EOF
+# air/OS Summit build server (airos-ci server/setup-summit-server.sh): the CI
+# runner and Docker build containers, one memory budget and no swap.
+[Unit]
+Description=Builds: CI runner and Docker build containers, one memory budget
+Before=slices.target
+
+[Slice]
+MemoryAccounting=yes
+MemoryMax=${builds_gb}G
+MemorySwapMax=0
+EOF
+install -d /etc/systemd/system/user.slice.d
+cat > /etc/systemd/system/user.slice.d/50-build-guard.conf <<EOF
+# air/OS Summit build server (airos-ci server/setup-summit-server.sh): logins
+# and by-hand builds, one memory budget and no swap; see builds.slice.
+[Slice]
+MemoryAccounting=yes
+MemoryMax=${USER_MEM_GB}G
+MemorySwapMax=0
+EOF
+if [[ -d /etc/docker ]] && ! grep -q builds.slice /etc/docker/daemon.json 2>/dev/null; then
+	[[ ! -s /etc/docker/daemon.json ]] || die "/etc/docker/daemon.json has settings: add \"cgroup-parent\": \"builds.slice\" by hand"
+	echo '{ "cgroup-parent": "builds.slice" }' > /etc/docker/daemon.json
+	docker_restart=1
+fi
+for unit in $(systemctl list-unit-files --no-legend 'actions.runner.*.service' | awk '{print $1}'); do
+	install -d "/etc/systemd/system/$unit.d"
+	printf '[Service]\nSlice=builds.slice\n' > "/etc/systemd/system/$unit.d/50-build-guard.conf"
+done
+systemctl daemon-reload
+[[ -z ${docker_restart:-} ]] || systemctl restart docker
+systemctl show builds.slice user.slice -p Id -p MemoryMax
 
 note "rsync daemon (read-only, for $MAIN_IP)"
 cat > /etc/rsyncd.conf <<EOF
