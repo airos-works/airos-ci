@@ -9,24 +9,41 @@
 # (summit: engine/arm64/build-deps.sh, tools/pi/build-gl-deps.sh and
 # tools/pi/build-deps-gnu-hash.sh):
 #
-#   zlib (the SDK's), OpenSSL (the image's: pkg-config files only), nghttp2, libpsl, curl, SQLite, libxml2,
-#   libxslt, libjpeg-turbo, libpng, libwebp, Little-CMS, Brotli, WOFF2,
-#   libzip, ICU 78.3, for GL compositing FreeType, Expat, Fontconfig,
-#   HarfBuzz (with ICU) and libepoxy (EGL from the GL stack, deps/build-gl.sh),
-#   for AVIF images dav1d and libavif, for JPEG XL images highway and
-#   libjxl, and for WebGPU Dawn.
+#   zlib (the SDK's), OpenSSL 3 (the image's: pkg-config files only, for
+#   tor), nghttp2, libpsl, SQLite, libxml2, libxslt, libjpeg-turbo, libpng,
+#   libwebp, Little-CMS, Brotli, WOFF2, libzip, ICU 78.3, for GL compositing
+#   FreeType, Expat, Fontconfig, HarfBuzz (with ICU) and libepoxy (EGL from
+#   the GL stack, deps/build-gl.sh), for AVIF images dav1d and libavif, for
+#   JPEG XL images highway and libjxl, for WebGPU Dawn, and the TLS stack.
+#
+# The TLS stack is Summit's own on every target (summit#353): OpenSSL 4
+# (libssl.so.4 and libcrypto.so.4, beside the system's .so.3, which nothing
+# else in the OS stops using), and built against it nghttp3, ngtcp2 (QUIC:
+# curl's HTTP/3 and the engine's WebTransport) and curl with Encrypted
+# Client Hello (--enable-ech --enable-httpsrr: the ECHConfig comes from the
+# HTTPS record of curl's DNS-over-HTTPS lookup). OpenSSL 4 has ECH, 3.5 has
+# not. The engine and the browser link these; the summit_webkit package
+# carries them. Release tarballs at the versions of the image's recipes
+# (deps/recipes/{nghttp3,ngtcp2,curl}.sh), OpenSSL's below. OPENSSLDIR stays
+# /boot/system/data/ssl: the system's CA bundle and settings. Symbol versions
+# (OPENSSL_4.0.0, OPENSSL_3.0.0) keep the two OpenSSLs apart in a process
+# that loads both, and only the engine's libraries are found under the
+# names libcurl.so.4, libngtcp2*.so and libnghttp3.so.9 there (its rpath).
+# tor (summit/build-tor.sh) stays on the system's OpenSSL 3: its pkg-config
+# files are in $P/openssl3.
 #
 # For stock arm64 Haiku (AIROS_TARGET=r1beta6: a nightly, the minimum image,
-# with no HaikuPorts) the prefix also has what that image lacks: OpenSSL
-# (built as the air/OS images' airos_openssl, deps/recipes/openssl.sh), a CA
+# with no HaikuPorts) the prefix also has what that image lacks: OpenSSL 3
+# for tor (built as the air/OS images' airos_openssl, deps/recipes/openssl.sh,
+# into $P/openssl3; the engine package carries it), a CA
 # bundle (curl's extract of Mozilla's roots, which curl is built to use),
 # Scintilla and Lexilla (the developer tools' text views; HaikuPorts has them
 # on x86_64), and the Media Kit and Game Kit of the image's own commit
 # (COMPAT_LIBS, sdk/build-release-sdk.sh).
 #
 # For x86_64 (air/OS, and a Haiku release with AIROS_TARGET=r1beta6) only
-# ICU 78, libzip, libepoxy, highway and libjxl are built (HaikuPorts' libjxl
-# is 0.6, older than WebKit takes): the image has the others, and the
+# ICU 78, libzip, libepoxy, highway, libjxl, Dawn and the TLS stack are built
+# (HaikuPorts' libjxl is 0.6, older than WebKit takes): the image has the others, and the
 # engine links those (summit/lib.sh SYSLIBS) instead of carrying copies (a
 # system add-on in the same process, such as the Media Kit's FFmpeg reader
 # with libass and Fontconfig, would get the engine's older copy and fail to
@@ -79,6 +96,15 @@ CA_BUNDLE=/boot/system/data/ssl/CARootCertificates.pem
 ((OWN_CA == 0)) || CA_BUNDLE=/boot/system/lib/summit-webkit/etc/ssl/CARootCertificates.pem
 CACERT_URL=https://curl.se/ca/cacert-2026-11-05.pem
 CACERT_SHA256=427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
+# Summit's OpenSSL (the latest 4.0 release), with the Haiku changes of the
+# image's 3.5 (summit/patches/openssl-4.0.4.patchset: the haiku-aarch64
+# target, os-dep/haiku.h from assembler, armcap's probe catching SIGBUS) and
+# versioned symbols (OPENSSL_4.0.0), which Haiku's target lacks: the
+# runtime_loader binds a versioned reference only to that version, so the
+# engine's references never land in a system OpenSSL 3 loaded beside it.
+OPENSSL4_URL=https://github.com/openssl/openssl/releases/download/openssl-4.0.4/openssl-4.0.4.tar.gz
+OPENSSL4_SHA256=88224ea8adb1e1802465e2c9095decc7ab8b44b55b9bcf734745bfc2acfa4cd2
+OPENSSL4_PATCHES=$AIROS_CI/summit/patches/openssl-4.0.4.patchset
 
 TC=$SUMMIT_ROOT/toolchain.cmake
 cat > "$TC" <<EOF
@@ -157,18 +183,20 @@ fetch_verified() {
 	fi
 	echo "$2  $3" | sha256sum -c --status || die "$1 does not match its SHA-256"
 }
-r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): its pkg-config files
-	# OpenSSL is the image's on every architecture, as on x86_64 (HaikuPorts'
-	# openssl3): the engine and curl link it, and summit_webkit requires
-	# lib:libssl and lib:libcrypto instead of carrying a copy. A private 3.3.2
+r_openssl() { # OpenSSL 3 for tor (summit/build-tor.sh): the image's (airos_openssl,
+	# deps/recipes/openssl.sh) pkg-config files, in $P/openssl3. The engine
+	# and curl link Summit's OpenSSL 4 (r_openssl4). (A private 3.3.2 once
 	# came before the image's 3.5.9 in the engine's library path, and the
-	# image's libngtcp2_crypto_ossl (WebTransport, #176) then missed
-	# SSL_set_quic_tls_transport_params: Summit did not start on arm64.
-	rm -rf "$P/include/openssl" "$P"/lib/libssl.* "$P"/lib/libcrypto.* "$P"/lib/engines-3 "$P"/lib/ossl-modules
+	# image's libngtcp2_crypto_ossl then missed
+	# SSL_set_quic_tls_transport_params: QUIC now comes with the engine too.)
+	local O=$P/openssl3
+	rm -rf "$O"
+	mkdir -p "$O/lib/pkgconfig"
 	if ((OWN_OPENSSL)); then
-		# A release without OpenSSL (arm64 Haiku): the engine's own, the
-		# version and patches of the air/OS images' airos_openssl, shared
-		# libraries only. OPENSSLDIR is where Haiku keeps SSL settings.
+		# A release without OpenSSL (arm64 Haiku): tor's own, the version
+		# and patches of the air/OS images' airos_openssl, shared libraries
+		# only, which the engine package carries for it. OPENSSLDIR is
+		# where Haiku keeps SSL settings.
 		local VERSION SOURCE_URL SOURCE_SHA256 target tarball
 		eval "$(grep -E '^(VERSION|SOURCE_URL|SOURCE_SHA256)=' "$AIROS_CI/deps/recipes/openssl.sh")"
 		tarball=$AIROS_CACHE/sources/openssl-$VERSION.tar.gz
@@ -180,7 +208,7 @@ r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): it
 		# machine down in _armv8_sm3_probe); NEON only.
 		patch -s -p1 < "$AIROS_CI/summit/patches/openssl-stock-haiku-armcap.patch"
 		case $ARCH in arm64) target=haiku-aarch64 ;; x86_64) target=haiku-x86_64 ;; esac
-		./Configure "$target" shared no-tests no-docs --prefix="$P" --libdir=lib \
+		./Configure "$target" shared no-tests no-docs --prefix="$O" --libdir=lib \
 			--openssldir=/boot/system/data/ssl
 		make -j"$JOBS"
 		make install_sw
@@ -191,7 +219,7 @@ r_openssl() { # the image's OpenSSL (airos_openssl, deps/recipes/openssl.sh): it
 		[[ -f $dir/$name.pc ]] || die "no $name.pc in $DEPS (deps/build-deps.sh $ARCH openssl)"
 		# The link names (libssl.so) are in develop/lib, the libraries in lib.
 		sed -e "s|^prefix=.*|prefix=$DEPS|" -e "s|/boot/system/|$DEPS/|g" \
-			-e 's|^libdir=.*|libdir=${prefix}/develop/lib|' "$dir/$name.pc" > "$P/lib/pkgconfig/$name.pc"
+			-e 's|^libdir=.*|libdir=${prefix}/develop/lib|' "$dir/$name.pc" > "$O/lib/pkgconfig/$name.pc"
 	done
 }
 r_cacert() { # a release without CA certificates (arm64 Haiku): Mozilla's roots, curl's extract
@@ -210,13 +238,6 @@ r_libpsl() {
 	# domain is a public suffix, so no cookie was ever stored. No IDN library
 	# at run time, as before.
 	ac --disable-runtime --enable-builtin --disable-man --disable-gtk-doc LIBS=-lnetwork
-}
-r_curl() {
-	autoreconf -fi
-	ac --enable-websockets --with-openssl --with-nghttp2="$P" --with-zlib="$P" --without-libpsl \
-		--without-brotli --without-zstd --without-libidn2 --disable-ldap --disable-manual \
-		--disable-docs --with-ca-bundle="$CA_BUNDLE" \
-		--without-ca-path LIBS=-lnetwork
 }
 r_sqlite() {
 	cd autoconf/sqlite-autoconf-3460100
@@ -297,9 +318,19 @@ r_harfbuzz() {
 	cm -DHB_HAVE_FREETYPE=ON -DHB_HAVE_ICU=ON -DHB_BUILD_UTILS=OFF -DHB_BUILD_SUBSET=OFF \
 		-DHB_HAVE_GLIB=OFF
 }
-r_system() { # the image's own libraries (SYSLIBS): their pkg-config files
+r_system() { # the image's own libraries (SYSLIBS): their pkg-config files; its
+	# OpenSSL 3 for tor (in $P/openssl3: the engine's is r_openssl4's), not
+	# its curl (r_libcurl's)
 	local dir=$SYSLIBS/develop/lib/pkgconfig name edits
-	for name in openssl libssl libcrypto libnghttp2 libpsl libcurl sqlite3 libxml-2.0 libxslt libexslt \
+	rm -f "$P"/lib/pkgconfig/{openssl,libssl,libcrypto,libcurl}.pc
+	rm -rf "$P/openssl3"
+	mkdir -p "$P/openssl3/lib/pkgconfig"
+	for name in openssl libssl libcrypto; do
+		[[ -f $dir/$name.pc ]] || die "no $name.pc in $SYSLIBS (summit/lib.sh, sdk/build-release-sdk.sh)"
+		sed -e "s|^prefix=.*|prefix=$SYSLIBS|" -e "s|/boot/system/|$SYSLIBS/|g" "$dir/$name.pc" \
+			> "$P/openssl3/lib/pkgconfig/$name.pc"
+	done
+	for name in libnghttp2 libpsl sqlite3 libxml-2.0 libxslt libexslt \
 			libjpeg libpng libpng16 libwebp libwebpdemux libwebpmux libsharpyuv lcms2 \
 			libbrotlicommon libbrotlidec libbrotlienc libwoff2common libwoff2dec freetype2 expat \
 			fontconfig harfbuzz harfbuzz-icu libavif; do
@@ -463,13 +494,80 @@ r_dawn() { # WebGPU (Summit #158): Dawn's Vulkan backend, libwebgpu_dawn.so
 	cp third_party/vulkan-utility-libraries/src/LICENSE.md "$P/dawn/licenses/vulkan-utility-libraries"
 }
 
+# --- the TLS stack: Summit's OpenSSL 4 and what links it (summit#353) -------
+
+# tarball_source RECIPE: deps/recipes/RECIPE.sh's release tarball (VERSION,
+# SOURCE_URL, SOURCE_SHA256), checked and unpacked into ./_src
+tarball_source() {
+	local VERSION SOURCE_URL SOURCE_SHA256 tarball
+	eval "$(grep -E '^(VERSION|SOURCE_URL|SOURCE_SHA256)=' "$AIROS_CI/deps/recipes/$1.sh")"
+	tarball=$AIROS_CACHE/sources/$(basename "$SOURCE_URL")
+	fetch_verified "$SOURCE_URL" "$SOURCE_SHA256" "$tarball"
+	rm -rf _src && mkdir _src && tar -xf "$tarball" -C _src --strip-components=1
+}
+r_openssl4() { # OpenSSL 4 with ECH, shared libraries only, in the prefix itself
+	local tarball=$AIROS_CACHE/sources/$(basename "$OPENSSL4_URL") target
+	fetch_verified "$OPENSSL4_URL" "$OPENSSL4_SHA256" "$tarball"
+	rm -rf _src && mkdir _src && tar -xzf "$tarball" -C _src --strip-components=1 && cd _src
+	patch -s -p1 < "$OPENSSL4_PATCHES"
+	# Stock arm64 Haiku: no SIGILL probing of the CPU (r_openssl)
+	[[ $SDK_NAME == "$ARCH" || $ARCH != arm64 ]] \
+		|| patch -s -p1 < "$AIROS_CI/summit/patches/openssl-stock-haiku-armcap.patch"
+	rm -rf "$P/include/openssl" "$P"/lib/libssl.* "$P"/lib/libcrypto.* "$P"/lib/engines-* \
+		"$P/lib/ossl-modules" "$P"/lib/pkgconfig/{openssl,libssl,libcrypto}.pc "$P/bin/openssl"
+	case $ARCH in arm64) target=haiku-aarch64 ;; x86_64) target=haiku-x86_64 ;; esac
+	./Configure "$target" shared no-tests no-docs --prefix="$P" --libdir=lib \
+		--openssldir=/boot/system/data/ssl
+	make -j"$JOBS"
+	make install_sw
+	grep -q '^# *define OPENSSL_NO_ECH' "$P/include/openssl/configuration.h" && die "OpenSSL without ECH"
+	[[ -e $P/lib/libssl.so.4 && -e $P/lib/libcrypto.so.4 ]] || die "no libssl.so.4 or libcrypto.so.4"
+	(( $("${CROSS}readelf" --dyn-syms -W "$P/lib/libssl.so.4" | grep -c '@OPENSSL_4\.0\.0') > 0 )) \
+		|| die "libssl.so.4 without symbol versions"
+	rm -f "$P/bin/openssl" "$P/bin/c_rehash" "$P/lib/libssl.a" "$P/lib/libcrypto.a"
+}
+r_nghttp3() { # HTTP/3 framing for curl
+	tarball_source nghttp3
+	cd _src
+	ac --enable-lib-only
+}
+r_ngtcp2() { # QUIC on OpenSSL 4's QUIC TLS interface (libngtcp2_crypto_ossl),
+	# for curl's HTTP/3 and the engine's WebTransport, which finds it through
+	# $P/quic (HAIKU_QUIC_ROOT: develop/headers and develop/lib)
+	tarball_source ngtcp2
+	cd _src
+	ac --enable-lib-only --with-openssl --without-gnutls --without-boringssl --without-wolfssl \
+		--without-picotls OPENSSL_CFLAGS="-I$P/include" OPENSSL_LIBS="-L$P/lib -lssl -lcrypto"
+	ls "$P"/lib/libngtcp2_crypto_ossl.so.* > /dev/null || die "ngtcp2 without its OpenSSL backend"
+	mkdir -p "$P/quic/develop"
+	ln -sfn ../../include "$P/quic/develop/headers"
+	ln -sfn ../../lib "$P/quic/develop/lib"
+}
+r_libcurl() { # curl with HTTP/3 and Encrypted Client Hello on OpenSSL 4
+	tarball_source curl
+	cd _src
+	# x86_64: nghttp2 and libpsl are the image's
+	LDFLAGS="$LDFLAGS${SYSLIBS:+ -Wl,-rpath-link,$SYSLIBS/lib}" \
+		ac --enable-websockets --enable-ech --enable-httpsrr --with-openssl="$P" --with-nghttp2 \
+		--with-ngtcp2="$P" --with-nghttp3="$P" --with-zlib="$P" --with-libpsl --without-libssh2 \
+		--without-brotli --without-zstd --without-libidn2 --disable-ldap --disable-manual \
+		--disable-docs --with-ca-bundle="$CA_BUNDLE" --without-ca-path LIBS=-lnetwork
+	local feature
+	for feature in USE_ECH USE_HTTPSRR USE_NGTCP2 USE_NGHTTP2; do
+		grep -q "^#define $feature 1" lib/curl_config.h || die "curl without $feature"
+	done
+	rm -f "$P/bin/curl" "$P/bin/wcurl"
+}
+
 if [[ -z $SYSLIBS ]]; then
-	ORDER=(zlib openssl nghttp2 libpsl curl sqlite libxml2 libxslt libjpeg-turbo libpng libwebp
+	ORDER=(zlib openssl nghttp2 libpsl sqlite libxml2 libxslt libjpeg-turbo libpng libwebp
 		lcms2 brotli woff2 libzip icu freetype expat fontconfig harfbuzz libepoxy dav1d libavif
 		highway libjxl dawn)
 else
 	ORDER=(zlib system libzip icu libepoxy highway libjxl dawn)
 fi
+# Last: nothing above links them, so a new OpenSSL or curl rebuilds only these.
+ORDER+=(openssl4 nghttp3 ngtcp2 libcurl)
 # What a release without HaikuPorts lacks (arm64 Haiku): before curl, the CA
 # bundle it defaults to; Scintilla and Lexilla for the browser; the kits.
 ((OWN_CA == 0)) || ORDER=(cacert "${ORDER[@]}")
@@ -491,6 +589,12 @@ for name in "${ORDER[@]}"; do
 	fn=r_${name//-/_}
 	if [[ $name == zlib ]]; then
 		FORK_COMMIT=sdk-$(sha256sum "$SYSROOT/boot/system/develop/headers/zlib.h" | cut -c1-16)
+	elif [[ $name == openssl4 ]]; then
+		FORK_COMMIT=own-$(printf '%s %s' "$OPENSSL4_URL" "$OPENSSL4_SHA256" | cat - "$OPENSSL4_PATCHES" \
+			"$AIROS_CI/summit/patches/openssl-stock-haiku-armcap.patch" | sha256sum | cut -c1-16)
+	elif [[ $name == nghttp3 || $name == ngtcp2 || $name == libcurl ]]; then
+		# the image's recipe: its version and tarball
+		FORK_COMMIT=own-$(sha256sum < "$AIROS_CI/deps/recipes/${name#lib}.sh" | cut -c1-16)
 	elif [[ $name == openssl ]] && ((OWN_OPENSSL)); then
 		# the recipe's tarball and patches
 		FORK_COMMIT=own-$(cat "$AIROS_CI/deps/recipes/openssl.sh" \
@@ -522,7 +626,8 @@ for name in "${ORDER[@]}"; do
 	if [[ $name == dawn ]]; then
 		# Dawn's dependencies come from its DEPS (r_dawn), not its submodules
 		FORK_SUBMODULES=0 fork_checkout "$name" "$src"
-	elif [[ $name != zlib && $name != system && $name != openssl && $name != cacert && $name != compat ]]; then
+	elif [[ $name != zlib && $name != system && $name != openssl && $name != cacert && $name != compat \
+			&& $name != openssl4 && $name != nghttp3 && $name != ngtcp2 && $name != libcurl ]]; then
 		fork_checkout "$name" "$src"
 	fi
 	mkdir -p "$src"
@@ -536,10 +641,20 @@ for name in "${ORDER[@]}"; do
 	echo "$chain" > "$W/$name.stamp"
 done
 # What went in, for the package's build record.
-python3 - "$AIROS_CI/forks/forks.lock.json" "$P/forks.json" "${ORDER[@]}" <<'EOF'
+tarballs=("openssl4 $OPENSSL4_URL $OPENSSL4_SHA256")
+for name in nghttp3 ngtcp2 libcurl; do
+	tarballs+=("$(eval "$(grep -E '^(SOURCE_URL|SOURCE_SHA256)=' "$AIROS_CI/deps/recipes/${name#lib}.sh")"
+		echo "$name $SOURCE_URL $SOURCE_SHA256")")
+done
+python3 - "$AIROS_CI/forks/forks.lock.json" "$P/forks.json" "${ORDER[@]}" -- "${tarballs[@]}" <<'EOF'
 import json, sys
 lock = json.load(open(sys.argv[1]))
-json.dump({n: {k: lock[n][k] for k in ("url", "branch", "commit")} for n in sys.argv[3:] if n in lock},
-          open(sys.argv[2], "w"), indent=1)
+args = sys.argv[3:]
+names, tarballs = args[:args.index("--")], args[args.index("--") + 1:]
+record = {n: {k: lock[n][k] for k in ("url", "branch", "commit")} for n in names if n in lock}
+for line in tarballs:
+    name, url, sha256 = line.split()
+    record[name] = {"url": url, "sha256": sha256}
+json.dump(record, open(sys.argv[2], "w"), indent=1)
 EOF
 note "Summit's libraries for $ARCH in $P"

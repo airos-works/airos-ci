@@ -21,9 +21,10 @@
 # goes into $JOBTMP/out-tor-SDK_NAME, the pool and $OUT_LIST, so it is
 # published with Summit's. Against the Summit SDK snapshot (summit/lib.sh),
 # for air/OS and for a stock Haiku release (AIROS_TARGET) alike: tor links the
-# OpenSSL Summit's engine links (the image's, the release's, or for arm64
-# Haiku, which has none, the engine's own in lib/summit-webkit/lib, which tor's
-# RPATH names).
+# system's OpenSSL 3 (the image's, the release's, or for arm64 Haiku, which
+# has none, a copy the engine package carries in lib/summit-webkit/lib, which
+# tor's RPATH names; summit/build-deps.sh puts its pkg-config files in
+# $P/openssl3). The engine's own OpenSSL 4 is for the engine and its curl.
 #
 # Nothing is rebuilt while the forks, the bridges, the SDK, the Go toolchain
 # and this script stay the same.
@@ -54,7 +55,8 @@ OUT_LIST=${OUT_LIST:-$JOBTMP/packages.txt}
 PACKAGING=1
 
 P=$SUMMIT_ROOT/deps
-[[ -f $P/lib/pkgconfig/openssl.pc ]] || die "no OpenSSL in $P; run summit/build-deps.sh $ARCH"
+SSL_PC=$P/openssl3/lib/pkgconfig
+[[ -f $SSL_PC/openssl.pc ]] || die "no OpenSSL 3 in $P/openssl3; run summit/build-deps.sh $ARCH"
 GO_HAIKU_TOOLCHAIN=${GO_HAIKU_TOOLCHAIN:-$AIROS_TOOLCHAIN/go-haiku}
 [[ -x $GO_HAIKU_TOOLCHAIN/bin/go ]] || die "no air/OS Go toolchain at $GO_HAIKU_TOOLCHAIN"
 BRIDGES=$AIROS_CI/summit/tor/bridges.json
@@ -64,7 +66,7 @@ JOBS=${JOBS:-$(( $(nproc) < 16 ? $(nproc) : 16 ))}
 
 W=$AIROS_WORK/summit-tor-$SDK_NAME
 STAMP="$(fork_info tor commit) $(fork_info libevent commit) $(fork_info lyrebird commit) $HAIKU_REVISION"
-STAMP+=" $(cat "$0" "$BRIDGES" "$P/lib/pkgconfig/openssl.pc" | sha256sum | cut -c1-16)"
+STAMP+=" $(cat "$0" "$BRIDGES" "$SSL_PC/openssl.pc" | sha256sum | cut -c1-16)"
 STAMP+=" $("$GO_HAIKU_TOOLCHAIN/bin/go" version | cut -d' ' -f3) $PACKAGING"
 out=$JOBTMP/out-tor-$SDK_NAME
 rm -rf "$out"
@@ -109,8 +111,8 @@ if [[ ${FORCE:-0} == 1 || ! -f $W/stamp || $(cat "$W/stamp") != "$STAMP" ]] \
 
 	# tor, client only. No backtraces (libexecinfo is not on every Haiku),
 	# no compression libraries beyond zlib, no seccomp or systemd.
-	ssl_cflags=$(pkg-config --cflags openssl)
-	ssl_libdir=$(pkg-config --variable=libdir openssl)
+	ssl_cflags=$(PKG_CONFIG_LIBDIR=$SSL_PC pkg-config --cflags openssl)
+	ssl_libdir=$(PKG_CONFIG_LIBDIR=$SSL_PC pkg-config --variable=libdir openssl)
 	rm -rf "$W/tor/_b"
 	mkdir -p "$W/tor/_b"
 	(
@@ -164,9 +166,9 @@ if [[ ${FORCE:-0} == 1 || ! -f $W/stamp || $(cat "$W/stamp") != "$STAMP" ]] \
 
 	commits=$(( $(git -C "$W/tor" rev-list --count HEAD) - 1 ))
 	revision=$((commits + PACKAGING))
-	# The engine's OpenSSL: the system's (a requirement), or, where the
-	# system has none (arm64 Haiku), summit_webkit's own.
-	if [[ -e $P/lib/libssl.so.3 ]]; then
+	# OpenSSL 3: the system's (a requirement), or, where the system has
+	# none (arm64 Haiku), the copy summit_webkit carries.
+	if [[ -e $P/openssl3/lib/libssl.so.3 ]]; then
 		ssl_requires=$'\tsummit_webkit'
 	else
 		ssl_requires=$'\tlib:libssl\n\tlib:libcrypto'

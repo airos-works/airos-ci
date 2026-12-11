@@ -1,0 +1,93 @@
+diff -ruN a/Configurations/50-haiku.conf b/Configurations/50-haiku.conf
+--- a/Configurations/50-haiku.conf
++++ b/Configurations/50-haiku.conf
+@@ -15,7 +15,10 @@
+         perlasm_scheme   => "elf",
+         thread_scheme    => "pthreads",
+         dso_scheme       => "dlfcn",
+-        shared_target    => "gnu-shared",
++        # linux-shared: GNU ld as gnu-shared, with versioned symbols
++        # (OPENSSL_4.0.0) as on Linux; a process may load the system's
++        # OpenSSL 3 beside this one (summit#353).
++        shared_target    => "linux-shared",
+         shared_cflag     => "-fPIC",
+         shared_ldflag    => "-shared",
+         perl_platform    => 'Unix',
+diff -ruN a/Configurations/60-haiku-aarch64.conf b/Configurations/60-haiku-aarch64.conf
+--- a/Configurations/60-haiku-aarch64.conf
++++ b/Configurations/60-haiku-aarch64.conf
+@@ -0,0 +1,8 @@
++my %targets = (
++    "haiku-aarch64" => {
++        inherit_from     => [ "haiku-common" ],
++        bn_ops           => "SIXTY_FOUR_BIT_LONG RC4_CHAR",
++        asm_arch         => 'aarch64',
++        perlasm_scheme   => 'linux64',
++    },
++);
+diff -ruN a/crypto/armcap.c b/crypto/armcap.c
+--- a/crypto/armcap.c
++++ b/crypto/armcap.c
+@@ -260,6 +260,10 @@
+ #if !defined(__APPLE__) && !defined(OSSL_IMPLEMENT_GETAUXVAL)
+     struct sigaction ill_oact, ill_act;
+     sigset_t oset;
++# if defined(__HAIKU__)
++    /* Haiku arm64 reported undefined instructions as SIGBUS, not SIGILL. */
++    struct sigaction bus_oact;
++# endif
+ #endif
+     static int trigger = 0;
+ 
+@@ -374,6 +378,9 @@
+ 
+     sigprocmask(SIG_SETMASK, &ill_act.sa_mask, &oset);
+     sigaction(SIGILL, &ill_act, &ill_oact);
++#  if defined(__HAIKU__)
++    sigaction(SIGBUS, &ill_act, &bus_oact);
++#  endif
+ 
+     OPENSSL_armcap_P |= arm_probe_for(_armv7_neon_probe, ARMV7_NEON);
+ 
+@@ -407,6 +414,9 @@
+      */
+ 
+     sigaction(SIGILL, &ill_oact, NULL);
++#  if defined(__HAIKU__)
++    sigaction(SIGBUS, &bus_oact, NULL);
++#  endif
+     sigprocmask(SIG_SETMASK, &oset, NULL);
+ 
+ #endif /* __APPLE__, OSSL_IMPLEMENT_GETAUXVAL */
+diff -ruN a/os-dep/haiku.h b/os-dep/haiku.h
+--- a/os-dep/haiku.h
++++ b/os-dep/haiku.h
+@@ -7,5 +7,7 @@
+  * https://www.openssl.org/source/license.html
+  */
+ 
++#ifndef __ASSEMBLER__
+ #include <sys/select.h>
+ #include <sys/time.h>
++#endif
+diff -ruN a/ssl/ssl_lib.c b/ssl/ssl_lib.c
+--- a/ssl/ssl_lib.c
++++ b/ssl/ssl_lib.c
+@@ -6711,10 +6711,13 @@
+ 
+             scts = OCSP_SINGLERESP_get1_ext_d2i(single,
+                 NID_ct_cert_scts, NULL, NULL);
+-            if (scts == NULL) {
+-                scts_extracted = -1;
+-                goto err;
+-            }
++            /*
++             * Most stapled responses carry no SCT extension: that is no SCTs
++             * here, not an error (as in 3.x), or SSL_get0_peer_scts() returns
++             * NULL and the certificate's own SCTs are lost too (summit#353).
++             */
++            if (scts == NULL)
++                continue;
+ 
+             ret = ct_move_scts(&s->scts, scts,
+                 SCT_SOURCE_OCSP_STAPLED_RESPONSE);

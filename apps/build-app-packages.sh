@@ -1162,6 +1162,15 @@ build_summit_webkit() {
 			carry_library "$name" "$SUMMIT_LIBS/lib/$name"
 		done
 	fi
+	# A release without OpenSSL (arm64 Haiku): OpenSSL 3 for tor (summit_tor
+	# requires summit_webkit then; summit/build-tor.sh), beside the engine's
+	# OpenSSL 4.
+	if [[ -e $SUMMIT_LIBS/openssl3/lib/libssl.so.3 ]]; then
+		for name in libssl.so.3 libcrypto.so.3; do
+			seen[$name]=1
+			carry_library "$name" "$SUMMIT_LIBS/openssl3/lib/$name"
+		done
+	fi
 	while [[ ${#pending[@]} -gt 0 ]]; do
 		item=${pending[-1]}
 		unset 'pending[-1]'
@@ -1266,6 +1275,8 @@ build_summit_webkit() {
 		cp -R "$SUMMIT_LIBS/dawn/licenses" "$STAGE/documentation/packages/summit_webkit/dawn-licenses"
 		dawn_licenses=$'\t"Apache v2"\n'
 	fi
+	# OpenSSL 4 (summit#353): Apache 2.0 as well
+	[[ ! -e $STAGE/$engine/lib/libssl.so.4 ]] || dawn_licenses=$'\t"Apache v2"\n'
 	local base
 	base=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["webkit"]["base"][:12])' \
 		"$SUMMIT_ENGINE_BUILD/engine.json")
@@ -1349,12 +1360,26 @@ PY
 )
 	[[ -n $sources ]] || die "no source list in Summit's tools/build-modern-browser.py"
 	local private=$SYSROOT/boot/system/develop/headers/private
+	# The engine's OpenSSL 4 and curl (summit/build-deps.sh, summit#353), not
+	# the image's OpenSSL 3 and curl of the dependency farm: one OpenSSL and
+	# one curl in the browser's process.
+	local tls=$work/tls name
+	rm -rf "$tls"
+	mkdir -p "$tls/include" "$tls/lib"
+	for name in openssl curl; do
+		[[ -d $SUMMIT_LIBS/include/$name ]] || die "Summit: no $name headers in $SUMMIT_LIBS (summit/build-deps.sh)"
+		ln -s "$SUMMIT_LIBS/include/$name" "$tls/include/$name"
+	done
+	for name in libcrypto.so.4 libcurl.so.4; do
+		[[ -e $SUMMIT_LIBS/lib/$name ]] || die "Summit: no $name in $SUMMIT_LIBS (summit/build-deps.sh)"
+		ln -s "$SUMMIT_LIBS/lib/$name" "$tls/lib/${name%.4}"
+	done
 	# -g1: line tables for crash reports (kept by keep_symbols; the package
 	# is stripped). -fstack-protector-strong: libroot has the guard and
 	# __stack_chk_fail (summit#458).
 	local flags=(-std=c++23 -O2 -g1 -fstack-protector-strong -Wall -Wextra -Wno-multichar -DBUILDING_HAIKU__=1
 		-I"$work/engine/include" -DSUMMIT_MODERN_WEBKIT=1 -I"$SRC/src" -I"$SRC/vendor"
-		-I"$private/netservices" -I"$private" -I"$FARM/include"
+		-I"$private/netservices" -I"$private" -I"$tls/include" -I"$FARM/include"
 		-I"$FARM/include/scintilla" -I"$FARM/include/lexilla")
 	# src/core/BuildTarget.h
 	[[ $SDK_NAME == "$ARCH" ]] || flags+=(-DSUMMIT_AIROS=0 "-DSUMMIT_TARGET_NAME=\"$SUMMIT_FOR\"")
@@ -1392,7 +1417,7 @@ PY
 	# right after libWebKit, and a GNU hash table (the loader settles most
 	# misses by its bloom filter).
 	${CROSS}g++ --sysroot="$SYSROOT" -specs="$UNWIND_SPECS" "${objects[@]}" \
-		-L"$SUMMIT_ENGINE_BUILD/lib" -L"$FARM/lib" \
+		-L"$SUMMIT_ENGINE_BUILD/lib" -L"$tls/lib" -L"$FARM/lib" \
 		-Wl,-rpath-link,"$SUMMIT_ENGINE_BUILD/lib" -Wl,-rpath-link,"$SUMMIT_LIBS/lib" \
 		-Wl,-rpath-link,"$TLS_DEPS/lib" -Wl,-rpath-link,"$GL_SYSTEM/lib" \
 		-Wl,-rpath-link,"$SYSROOT/boot/system/lib" -Wl,-rpath,"$ENGINE_DIR/lib$SUMMIT_COMPAT_RPATH" \

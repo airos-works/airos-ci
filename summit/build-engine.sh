@@ -180,14 +180,14 @@ fi
 options=(-DUSE_HAIKU_GL_COMPOSITING=ON -DUSE_SKIA=ON -DENABLE_WEBGL=ON -DENABLE_ASYNC_SCROLLING=ON
 	-DHaikuFFmpeg_INCLUDE_DIR="$ffmpeg/include")
 [[ $ARCH != x86_64 ]] || options+=(-DENABLE_SMOOTH_SCROLLING=ON)
-# WebTransport (Summit #176): ngtcp2 and nghttp3 of the air/OS prefix, which
-# the image's curl uses too. A Haiku release's sysroot has none: the engine
-# is then built without WebTransport.
-[[ $SDK_NAME != "$ARCH" ]] || options+=(-DHAIKU_QUIC_ROOT="$DEPS")
-# OpenSSL is found again at every configure: on arm64 it moved from Summit's
-# prefix to the image's (summit/build-deps.sh r_openssl), and a cached path
-# would point at the removed copy.
-options+=(-U "OPENSSL_*")
+# WebTransport (Summit #176): ngtcp2 and nghttp3 of Summit's prefix, on its
+# OpenSSL 4, which its curl uses too (summit/build-deps.sh r_ngtcp2), on
+# every target.
+options+=(-DHAIKU_QUIC_ROOT="$P/quic")
+# OpenSSL and curl are found again at every configure: they moved from the
+# image to Summit's prefix (OpenSSL 4 and its curl, summit#353), and a cached
+# path would point at the image's.
+options+=(-U "OPENSSL_*" -U "CURL_*" -U "PC_CURL_*")
 # Profile-guided optimization: Summit's engine/pgo.json names, per SDK
 # (x86_64, arm64, x86_64-r1beta6), a tarball of GCC counter files trained
 # with an instrumented engine (SUMMIT_PROFILE_GENERATE) and its sha256. The
