@@ -18,7 +18,10 @@ install its packages (airos-works/haiku#118).
           - one whose libraries or commands an image package of another
             name has (curl: CI's airos_curl has libcurl);
           - one that needs what neither the repository nor the image
-            provides (freetype_devel 2.6.3 for the bootstrap FreeType).
+            provides (freetype_devel 2.6.3 for the bootstrap FreeType);
+          - one with a program or library that is not a Haiku one for ARCH
+            (bison_bootstrap 3.8.2 held the build machine's bison, an
+            x86-64 Linux program: airos-works/haiku#342).
         package_repo wants one vendor, so CI's own packages (vendor air/OS)
         are not in it.
 
@@ -45,6 +48,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -81,6 +85,143 @@ def package_info(tools, path):
     info["requires"] = re.findall(
         r"(?m)^\s*requires: ([^\s=<>!]+)\s*(?:([=<>!]=?)\s*(\S+))?", output)
     return info
+
+
+# e_machine of each architecture's ELF files
+ELF_MACHINES = {"arm64": 183, "x86_64": 62, "riscv64": 243, "x86": 3,
+    "x86_gcc2": 3, "arm": 40}
+HAIKU_INTERPRETER = b"/system/runtime_loader"
+
+
+def elf_problem(data, machine):
+    """Why the file data is no Haiku ELF file for machine, or None (also for
+    a file that is not ELF)."""
+    if len(data) < 52 or data[:4] != b"\x7fELF":
+        return None
+    wide = data[4] == 2
+    order = "<" if data[5] == 1 else ">"
+    found = struct.unpack_from(order + "H", data, 18)[0]
+    if found != machine:
+        return f"ELF machine {found}, not {machine}"
+    if wide:
+        phoff, = struct.unpack_from(order + "Q", data, 32)
+        phentsize, phnum = struct.unpack_from(order + "HH", data, 54)
+    else:
+        phoff, = struct.unpack_from(order + "I", data, 28)
+        phentsize, phnum = struct.unpack_from(order + "HH", data, 42)
+    # (none in an object file)
+    for entry in range(phoff, phoff + phnum * phentsize, phentsize or 1):
+        if entry + phentsize > len(data):
+            break
+        if struct.unpack_from(order + "I", data, entry)[0] != 3:  # PT_INTERP
+            continue
+        if wide:
+            offset, = struct.unpack_from(order + "Q", data, entry + 8)
+            size, = struct.unpack_from(order + "Q", data, entry + 32)
+        else:
+            offset, = struct.unpack_from(order + "I", data, entry + 4)
+            size, = struct.unpack_from(order + "I", data, entry + 16)
+        interpreter = bytes(data[offset:offset + size]).rstrip(b"\0")
+        if interpreter != HAIKU_INTERPRETER:
+            return f"interpreter {interpreter.decode(errors='replace')}"
+    return None
+
+
+def uleb128(data, position):
+    value = shift = 0
+    while True:
+        byte = data[position]
+        position += 1
+        value |= (byte & 0x7f) << shift
+        if not byte & 0x80:
+            return value, position
+        shift += 7
+
+
+def package_files(tools, path, scratch):
+    """(path, data) of every regular file of the package, read from its TOC
+    (headers/private/package/hpkg/HPKGDefsPrivate.h, as release-feed.py
+    reads it), not extracted: the host tools would write the files' Haiku
+    attributes into the build's attribute store."""
+    plain = os.path.join(scratch, os.path.basename(path) + ".plain")
+    subprocess.run([tool(tools, "package"), "recompress", "-q", "-0", path,
+        plain], check=True)
+    with open(plain, "rb") as f:
+        data = f.read()
+    os.unlink(plain)
+    (magic, header_size, version, _total, _minor, compression, _chunk,
+        _compressed, heap_size, attributes_length, _attributes_strings_length,
+        _attributes_strings_count, _reserved, toc_length, toc_strings_length,
+        toc_strings_count) = struct.unpack_from(">4sHHQHHIQQIIIIQQQ", data)
+    if magic != b"hpkg" or version != 2 or compression != 0:
+        raise ValueError(f"{path}: not an uncompressed version 2 package")
+    heap = memoryview(data)[header_size:header_size + heap_size]
+    if len(heap) != heap_size:
+        raise ValueError(f"{path}: truncated")
+    start = heap_size - attributes_length - toc_length
+    raw = bytes(heap[start:start + toc_length])
+    strings = raw[:toc_strings_length].split(b"\0")[:toc_strings_count]
+    position = toc_strings_length
+
+    def attributes():
+        """[(attribute id, value, children)] up to the end marker."""
+        nonlocal position
+        nodes = []
+        while True:
+            tag, position = uleb128(raw, position)
+            if tag == 0:
+                return nodes
+            tag -= 1
+            ident, kind = tag & 0x7f, (tag >> 7) & 0x7
+            has_children, encoding = (tag >> 10) & 1, (tag >> 11) & 3
+            if kind in (1, 2):  # int, uint
+                size = 1 << encoding
+                value = int.from_bytes(raw[position:position + size], "big")
+                position += size
+            elif kind == 3:  # string
+                if encoding == 1:
+                    index, position = uleb128(raw, position)
+                    value = strings[index]
+                else:
+                    end = raw.index(b"\0", position)
+                    value = raw[position:end]
+                    position = end + 1
+            elif kind == 4:  # raw data: in the heap or inline
+                size, position = uleb128(raw, position)
+                if encoding == 1:
+                    offset, position = uleb128(raw, position)
+                    value = heap[offset:offset + size]
+                else:
+                    value = raw[position:position + size]
+                    position += size
+            else:
+                raise ValueError(f"{path}: attribute type {kind}")
+            nodes.append((ident, value,
+                attributes() if has_children else []))
+
+    def walk(nodes, directory):
+        for ident, value, children in nodes:
+            if ident != 0:  # dir:entry
+                continue
+            name = os.path.join(directory, value.decode(errors="replace"))
+            kind = next((v for i, v, _ in children if i == 1), 0)  # file:type
+            if kind == 0:  # a file: its data, not its attributes'
+                yield name, next((v for i, v, _ in children if i == 13), b"")
+            elif kind == 1:
+                yield from walk(children, name)
+
+    return list(walk(attributes(), ""))
+
+
+def foreign_files(tools, path, arch, scratch):
+    """The files of the package at path that are ELF files, but no Haiku
+    ones for arch: ["bin/bison (ELF machine 62, not 183)", ...]."""
+    machine = ELF_MACHINES.get(arch)
+    if machine is None:
+        return []
+    return sorted(f"{name} ({problem})"
+        for name, data in package_files(tools, path, scratch)
+        for problem in [elf_problem(data, machine)] if problem)
 
 
 def natural_key(text):
@@ -185,10 +326,17 @@ def command_build(args):
                 print(f"left out: {file_name} (the image has "
                     f"{', '.join(clash)})")
                 continue
+        if info["architecture"] not in (arch, "any"):
+            sys.exit(f"{file_name} is for {info['architecture']}, not {arch}")
+        # a program that cannot run here (haiku#342: bison_bootstrap's bison
+        # was the build machine's, an x86-64 Linux program)
+        foreign = foreign_files(args.tools, target, arch, args.cache)
+        if foreign:
+            print(f"left out: {file_name} (not Haiku {arch}: "
+                f"{', '.join(foreign[:3])}"
+                f"{f', ... {len(foreign)} files' if len(foreign) > 3 else ''})")
+            continue
         infos[file_name] = info
-        if infos[file_name]["architecture"] not in (arch, "any"):
-            sys.exit(f"{file_name} is for "
-                f"{infos[file_name]['architecture']}, not {arch}")
 
     # leave out what cannot be installed, until nothing else drops out
     while True:

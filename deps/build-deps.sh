@@ -16,8 +16,8 @@
 #      make a system package (wpa_supplicant, libpng, freetype, harfbuzz, OpenSSH
 #      and its libedit, git and nano, libffi, python3.12 and postgresql18
 #      for pgAdmin 4, and the translators' picture libraries (library_packages
-#      below), which x86_64 gets from HaikuPorts, and icu74 and
-#      ncurses6, which replace the arm64 repository's bootstrap builds) set
+#      below), which x86_64 gets from HaikuPorts, and icu74, ncurses6 and
+#      bison, which replace the arm64 repository's bootstrap builds) set
 #      NO_PACKAGE and package it under its own name themselves
 #      (system_package below).
 #
@@ -41,13 +41,14 @@ if [[ $ARCH == arm64 ]]; then
 	# libedit and openssh (ssh and sshd), nano and git: what x86_64 has from
 	# HaikuPorts and the arm64 repository does not have, under HaikuPorts' names;
 	# icu74 and ncurses6 in place of the repository's bootstrap builds (their
-	# private unwinders); libffi, python312 and postgresql18 (python3.12 and
+	# private unwinders) and bison (its bootstrap build is an x86-64 Linux
+	# program, haiku#342); libffi, python312 and postgresql18 (python3.12 and
 	# PostgreSQL's client) for pgAdmin 4; and the picture libraries of the
 	# translators x86_64 has (libjpeg_turbo, libwebp, tiff, jasper, libavif and
 	# libicns, with openjpeg, dav1d and libaom).
 	ORDER=(openssl nghttp2 nghttp3 ngtcp2 curl sqlite libiconv taglib pcre2 scintilla lexilla x264 x265 svt_av1 libvpx lame
 		rock5_ffmpeg wpa_supplicant fluidlite libpng libjpeg_turbo libwebp tiff jasper openjpeg dav1d libaom libavif libicns
-		freetype harfbuzz nodejs22 libedit openssh nano git icu74 ncurses6 libffi python312 postgresql18)
+		freetype harfbuzz nodejs22 libedit openssh nano git icu74 ncurses6 bison libffi python312 postgresql18)
 else
 	# and curl with HTTP/3 in place of HaikuPorts' (deps/recipes/curl.sh)
 	ORDER=(haikuports nghttp3 ngtcp2 curl)

@@ -240,6 +240,12 @@ engine for stock Haiku carries every library it needs that the image lacks
   find their data in `/boot/system/data`. The tree's CI `UserBuildConfig`
   keeps any repository package that CI has its own build of out of arm64
   images.
+- arm64: GNU Bison 3.8.2 (`bison`) built by CI (`deps/recipes/bison.sh`) in
+  the images, as x86_64 images have HaikuPorts' bison, with the repository's
+  m4. The arm64 repository's `bison_bootstrap` held the build machine's
+  bison, an x86-64 Linux program (haiku#342); `images/package-repo.py` now
+  leaves out any package with a program or library that is not for the
+  repository's architecture.
 - arm64: zstd packages can be read. Every arm64 Haiku build (the SDK's and
   the images') has the zstd build feature, from Zstandard 1.5.7 packages CI
   builds (`deps/recipes/zstd.sh`, into `image-inputs/arm64/zstd`): packagefs,

@@ -225,9 +225,11 @@ if [[ $ARCH == arm64 ]]; then
 	"$AIROS_CI/deps/build-deps.sh" arm64 libffi python312 postgresql18
 	# and ICU 74 and ncurses in place of the repository's bootstrap builds,
 	# whose libicuuc, libicui18n, libicuio and libncurses++w carry private
-	# copies of the unwinder (a C++ exception through them ended the program)
-	build_stage "ICU and ncurses" "deps/recipes/icu74.sh, ncurses6.sh"
-	"$AIROS_CI/deps/build-deps.sh" arm64 icu74 ncurses6
+	# copies of the unwinder (a C++ exception through them ended the
+	# program), and bison, whose bootstrap build is an x86-64 Linux program
+	# (haiku#342); x86_64 images have HaikuPorts' bison
+	build_stage "ICU, ncurses and bison" "deps/recipes/icu74.sh, ncurses6.sh, bison.sh"
+	"$AIROS_CI/deps/build-deps.sh" arm64 icu74 ncurses6 bison
 fi
 # ROCK 5 and Pi: the GL stack (Panfrost; V3D and V3DV) against this Haiku
 # revision, which also refuses a Mali CSF ABI that differs from the tree's
@@ -382,10 +384,11 @@ elif [[ $ARCH == arm64 ]]; then
 		[[ -n $file ]] || die "no $name package in $pool (deps/recipes: libffi.sh, python312.sh, postgresql18.sh)"
 		cp "$file" "$WORK/packages/"
 	done
-	# ICU 74 and ncurses (above), which the tree's UserBuildConfig puts in
-	# the image instead of the repository's (an older tree would carry both).
+	# ICU 74, ncurses and bison (above), which the tree's UserBuildConfig
+	# puts in the image instead of the repository's (an older tree would
+	# carry both); the image build adds bison's m4 from the repository.
 	if grep -qF AIROS_CI_BASE_PACKAGES "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig"; then
-		for name in icu74 ncurses6; do
+		for name in icu74 ncurses6 bison; do
 			file=$(ls "$pool/$name"-[0-9]*-arm64.hpkg 2>/dev/null | head -n 1 || true)
 			[[ -n $file ]] || die "no $name package in $pool (deps/recipes/$name.sh)"
 			cp "$file" "$WORK/packages/"
