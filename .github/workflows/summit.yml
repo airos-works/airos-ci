@@ -25,6 +25,10 @@
 # recreates the rolling releases, so every link to the build before is dead
 # from that moment, and the site's own schedule runs hours late.
 #
+# Both releases carry SHA256SUMS.minisig, signed with Summit's release key
+# (summit#410), which only this server has (/data2/signing, readable by the
+# runner's user alone; its README says what each key there is for).
+#
 # A scheduled (nightly) run of a commit the releases already carry only
 # refreshes the package pool, rebuilt against the current SDK, for the image
 # nightly: no new release, no README commit and no website update.
@@ -167,6 +171,7 @@ jobs:
         if: steps.published.outputs.skip != '1' && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch)
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_MINISIGN_KEY: /data2/signing/summit-release.key
         run: |
           mapfile -t packages < "${{ runner.temp }}/packages.txt"
           "$RUNNER_TEMP/airos-ci/apps/publish.sh" "${packages[@]}"
@@ -175,6 +180,7 @@ jobs:
         if: steps.haiku.outcome == 'success' && steps.published.outputs.skip != '1' && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch)
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_MINISIGN_KEY: /data2/signing/summit-release.key
         run: |
           for release in ${{ inputs.haiku-releases }}; do
             mapfile -t packages < "${{ runner.temp }}/packages-$release.txt"

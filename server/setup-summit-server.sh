@@ -27,6 +27,7 @@
 #     (logins, by-hand builds) each get a budget and may not swap
 #   - an rsync daemon that lets the main build server (MAIN_IP) read the
 #     trees: summit/take-packages.sh there takes the packages and symbols
+#   - /data2/signing, the signing key store (keys restored by hand)
 #   - an SSH key for ghrunner, which summit/sync-sdk.sh reads the SDKs of the
 #     main build server with; its public half goes into authorized_keys there
 #     with server/summit-sdk-serve.sh as its command (printed at the end)
@@ -193,6 +194,16 @@ done
 note "packages"
 USER_NAME=$USER_NAME "$HERE/provision.sh"
 apt-get -y -q install mdadm libnss-mdns expect sshpass
+# Release signing (Summit's publish steps): minisign for SHA256SUMS, rpm's
+# rpmsign, createrepo_c and apt-ftparchive for the Linux package repositories.
+apt-get -y -q install minisign rpm createrepo-c apt-utils
+
+note "signing key store"
+# Summit's signing keys (release, Linux repositories, Android side-load), read
+# by the CI runner's user only. The keys are not made here: restore the
+# owner's offline copy of the directory (its README says what each file is).
+install -d -o ghrunner -g ghrunner -m 700 /data2/signing
+[[ -f /data2/signing/README ]] || echo "/data2/signing is empty: restore the signing keys from the owner's offline copy"
 
 note "swap"
 if ! swapon --show=NAME --noheadings | grep -qx /swap.img; then

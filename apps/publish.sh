@@ -6,10 +6,9 @@
 #   1. replaces the assets of the rolling GitHub release "latest" (a
 #      prerelease whose tag is moved to the built commit) with PACKAGEs;
 #      Also attaches SHA256SUMS ("HASH  FILE" for each package, named as the
-#      package names itself), which the owner signs offline with minisign
-#      (SHA256SUMS.minisig, Summit's tools/release/sign-release.sh); Summit's
-#      updater installs only releases with a valid signature once its release
-#      key is compiled in (summit#410);
+#      package names itself) and, with RELEASE_MINISIGN_KEY, its minisign
+#      signature SHA256SUMS.minisig (Summit's updater installs only releases
+#      signed with its release key, summit#410);
 #   2. rewrites the "Latest builds" section of README.md (between the
 #      airos-ci markers; added before the first "## " heading if missing)
 #      with links to them, and pushes that as a "[skip ci]" commit.
@@ -20,6 +19,14 @@
 #
 # Needs GH_TOKEN (the job's GITHUB_TOKEN with contents: write), GITHUB_SHA,
 # GITHUB_REPOSITORY and GITHUB_REF_NAME, as set by GitHub Actions.
+#
+# RELEASE_MINISIGN_KEY: a minisign secret key without a password, on the
+# runner (Summit's: airos-summit:/data2/signing/summit-release.key, see the
+# README there). SHA256SUMS is signed with the trusted comment
+# "REPO release TAG COMMIT DATE" and the signature goes up in the same
+# `gh release create`, so the release is never seen without it. Set but
+# unreadable, or a signature that does not verify, fails before anything
+# is published.
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
@@ -75,10 +82,25 @@ sums_dir=$(mktemp -d)
 for package in "$@"; do
 	echo "$(sha256sum "$package" | cut -d' ' -f1)  $(basename "$package")"
 done > "$sums_dir/SHA256SUMS"
+signed=()
+if [[ -n ${RELEASE_MINISIGN_KEY:-} ]]; then
+	[[ -r $RELEASE_MINISIGN_KEY ]] || die "release key $RELEASE_MINISIGN_KEY is not readable"
+	command -v minisign >/dev/null || die "minisign is not installed (RELEASE_MINISIGN_KEY is set)"
+	minisign -S -s "$RELEASE_MINISIGN_KEY" -m "$sums_dir/SHA256SUMS" \
+		-t "${GITHUB_REPOSITORY##*/} release $TAG ${GITHUB_SHA:0:10} $(date -u +%Y-%m-%dT%H:%MZ)" >/dev/null
+	minisign -R -s "$RELEASE_MINISIGN_KEY" -p "$sums_dir/key.pub" >/dev/null
+	minisign -V -q -p "$sums_dir/key.pub" -m "$sums_dir/SHA256SUMS" || die "the signature of SHA256SUMS does not verify"
+	signed=("$sums_dir/SHA256SUMS.minisig")
+	{
+		echo
+		echo "\`SHA256SUMS.minisig\` is the [minisign](https://jedisct1.github.io/minisign/) signature of \`SHA256SUMS\`, public key \`$(sed -n 2p "$sums_dir/key.pub")\`."
+	} >> "$notes"
+	note "SHA256SUMS signed ($(sed -n 2p "$sums_dir/key.pub"))"
+fi
 # Recreate the release so the tag follows the built commit and old assets go.
 gh release delete "$TAG" --cleanup-tag --yes >/dev/null 2>&1 || true
 gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
-	--title "$TITLE" --notes-file "$notes" "$@" "$sums_dir/SHA256SUMS"
+	--title "$TITLE" --notes-file "$notes" "$@" "$sums_dir/SHA256SUMS" "${signed[@]}"
 rm -rf "$notes" "$sums_dir"
 
 # The asset names as GitHub stored them (it may rewrite characters such as ~).
