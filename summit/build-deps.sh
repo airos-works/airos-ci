@@ -53,7 +53,9 @@
 #
 # Every library gets a GNU hash table and binds its own functions at link time
 # (Haiku's runtime_loader resolves every symbol at load; on the Pi the SysV
-# hash chains cost seconds of start-up).
+# hash chains cost seconds of start-up), and the hardening of
+# summit/hardening.sh (summit#458): the stack protector, FORTIFY where the
+# SDK's libroot has the checking functions, -z relro -z now -z noexecstack.
 #
 # A library is rebuilt when its fork commit or its recipe below changes, or
 # when one built before it was rebuilt.
@@ -76,11 +78,17 @@ mkdir -p "$P/lib/pkgconfig" "$P/include" "$W"
 case $ARCH in arm64) PROCESSOR=aarch64 ;; x86_64) PROCESSOR=x86_64 ;; esac
 LINK="-Wl,--hash-style=both -Wl,-Bsymbolic-functions"
 
+# The hardening of what Summit's packages carry (summit/hardening.sh,
+# summit#458): the stack protector, FORTIFY where the SDK's libroot has its
+# checking functions, -z relro -z now -z noexecstack.
+. "$AIROS_CI/summit/hardening.sh"
+HARDEN_C=$SUMMIT_HARDEN_CFLAGS HARDEN_LD=$SUMMIT_HARDEN_LDFLAGS
+
 export CC="${CROSS}gcc --sysroot=$SYSROOT -specs=$UNWIND_SPECS"
 export CXX="${CROSS}g++ --sysroot=$SYSROOT -specs=$UNWIND_SPECS"
 export AR=${CROSS}ar RANLIB=${CROSS}ranlib STRIP=${CROSS}strip NM=${CROSS}nm LD=${CROSS}ld
-export CPPFLAGS="-I$P/include" CFLAGS="-O2 -fPIC -I$P/include" CXXFLAGS="-O2 -fPIC -I$P/include"
-export LDFLAGS="-L$P/lib -Wl,-rpath-link,$P/lib -Wl,-rpath-link,$SYSROOT/boot/system/lib $LINK"
+export CPPFLAGS="-I$P/include" CFLAGS="-O2 -fPIC $HARDEN_C -I$P/include" CXXFLAGS="-O2 -fPIC $HARDEN_C -I$P/include"
+export LDFLAGS="-L$P/lib -Wl,-rpath-link,$P/lib -Wl,-rpath-link,$SYSROOT/boot/system/lib $LINK $HARDEN_LD"
 export PKG_CONFIG_LIBDIR=$P/lib/pkgconfig PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR=
 BUILD_TRIPLET=$(uname -m)-pc-linux-gnu
 # A Haiku release without OpenSSL or CA certificates (arm64: the minimum
@@ -162,6 +170,12 @@ cm() { # cm [cmake arguments]; CMake 4 refuses projects that ask for < 3.5 (WOFF
 		-DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON "$@"
 	ninja -C _b -j"$JOBS"
 	ninja -C _b install
+}
+
+# meson_list WORD...: ", 'WORD'" for each, for a meson cross file's lists
+meson_list() {
+	local word
+	for word in "$@"; do printf ", '%s'" "$word"; done
 }
 
 # --- recipes: one function per library, run in the fork's checkout ---------
@@ -375,8 +389,8 @@ needs_exe_wrapper = true
 pkg_config_libdir = ['$P/lib/pkgconfig']
 
 [built-in options]
-c_args = ['--sysroot=$SYSROOT', '-I$gl']
-c_link_args = ['--sysroot=$SYSROOT', '-specs=$UNWIND_SPECS', '-L$lib', '-Wl,--hash-style=both', '-Wl,-Bsymbolic-functions']
+c_args = ['--sysroot=$SYSROOT', '-I$gl'$(meson_list $HARDEN_C)]
+c_link_args = ['--sysroot=$SYSROOT', '-specs=$UNWIND_SPECS', '-L$lib', '-Wl,--hash-style=both', '-Wl,-Bsymbolic-functions'$(meson_list $HARDEN_LD)]
 EOF
 	rm -rf _b
 	env -u CC -u CXX -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
@@ -405,8 +419,8 @@ needs_exe_wrapper = true
 pkg_config_libdir = ['$P/lib/pkgconfig']
 
 [built-in options]
-c_args = ['--sysroot=$SYSROOT']
-c_link_args = ['--sysroot=$SYSROOT', '-specs=$UNWIND_SPECS', '-Wl,--hash-style=both', '-Wl,-Bsymbolic-functions']
+c_args = ['--sysroot=$SYSROOT'$(meson_list $HARDEN_C)]
+c_link_args = ['--sysroot=$SYSROOT', '-specs=$UNWIND_SPECS', '-Wl,--hash-style=both', '-Wl,-Bsymbolic-functions'$(meson_list $HARDEN_LD)]
 EOF
 	rm -rf _b
 	env -u CC -u CXX -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS \
@@ -426,7 +440,7 @@ r_libavif() { # AVIF images (WebKit's USE_AVIF): decoding only, with dav1d
 }
 r_scintilla() { # a release without HaikuPorts (arm64 Haiku): the developer tools' editor
 	# component, as deps/recipes/scintilla.sh builds it for the air/OS images
-	make -C haiku -j"$JOBS" CXX="$CXX" AR="$AR"
+	make -C haiku -j"$JOBS" CXX="$CXX $HARDEN_C $HARDEN_LD" AR="$AR"
 	mkdir -p "$P/include/scintilla"
 	cp -a bin/libscintilla.so "$P/lib/"
 	cp include/ILoader.h include/ILexer.h include/Sci_Position.h include/Scintilla.h \
@@ -436,7 +450,7 @@ r_scintilla() { # a release without HaikuPorts (arm64 Haiku): the developer tool
 r_lexilla() { # and its lexers (deps/recipes/lexilla.sh), against Scintilla's headers,
 	# which its makefile takes from ../scintilla: the checkout beside this one
 	[[ -d ../scintilla/include ]] || die "no Scintilla checkout beside Lexilla's (build scintilla first)"
-	make -C src -j"$JOBS" CXX="$CXX" AR="$AR"
+	make -C src -j"$JOBS" CXX="$CXX $HARDEN_C $HARDEN_LD" AR="$AR"
 	mkdir -p "$P/include/lexilla"
 	cp -a bin/liblexilla.so "$P/lib/"
 	cp include/Lexilla.h include/SciLexer.h "$P/include/lexilla/"
@@ -615,7 +629,8 @@ for name in "${ORDER[@]}"; do
 	else
 		FORK_COMMIT=$(fork_info "$name" commit)
 	fi
-	chain=$(printf '%s %s %s %s' "$chain" "$FORK_COMMIT" "$(declare -f "$fn" | sha256sum)" "$LINK" \
+	chain=$(printf '%s %s %s %s %s %s' "$chain" "$FORK_COMMIT" "$(declare -f "$fn" | sha256sum)" "$LINK" \
+		"$HARDEN_C" "$HARDEN_LD" \
 		| sha256sum | cut -c1-16)
 	if [[ ${FORCE:-0} != 1 && -f $W/$name.stamp && $(cat "$W/$name.stamp") == "$chain" ]]; then
 		echo "== $name (up to date)"

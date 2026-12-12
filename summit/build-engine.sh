@@ -42,6 +42,7 @@ fi
 . "$AIROS_CI/summit/lib.sh"
 . "$AIROS_CI/lib/fork.sh"
 summit_sdk
+. "$AIROS_CI/summit/hardening.sh"
 
 P=$SUMMIT_ROOT/deps
 TC=$SUMMIT_ROOT/toolchain.cmake
@@ -63,8 +64,9 @@ note "backtrace() shim"
 # HaikuPorts' libexecinfo, and the engine links that: summit/lib.sh SYSLIBS.)
 x=$SUMMIT_DIR/engine/arm64/execinfo
 if [[ -z $SYSLIBS ]]; then
-	${CROSS}gcc --sysroot="$SYSROOT" -O2 -fPIC -shared "$x/execinfo.c" -o "$P/lib/libexecinfo.so.1.1.new" \
-		-Wl,-soname,libexecinfo.so.1 -Wl,--hash-style=both -Wl,-Bsymbolic-functions
+	${CROSS}gcc --sysroot="$SYSROOT" -O2 -fPIC $SUMMIT_HARDEN_CFLAGS -shared "$x/execinfo.c" \
+		-o "$P/lib/libexecinfo.so.1.1.new" -Wl,-soname,libexecinfo.so.1 -Wl,--hash-style=both \
+		-Wl,-Bsymbolic-functions $SUMMIT_HARDEN_LDFLAGS
 	# replaced only when it changed, so the engine does not relink for nothing
 	cmp -s "$P/lib/libexecinfo.so.1.1.new" "$P/lib/libexecinfo.so.1.1" \
 		&& rm "$P/lib/libexecinfo.so.1.1.new" || mv "$P/lib/libexecinfo.so.1.1.new" "$P/lib/libexecinfo.so.1.1"
@@ -223,9 +225,12 @@ fi
 [[ ! -f $P/dawn/include/webgpu/webgpu_cpp.h ]] || options+=(-DDAWN_INSTALL_DIR="$P/dawn")
 mkdir -p "$B"
 # Line tables (-g1) for crash reports: the packages are stripped, and
-# apps/store-symbols.py keeps them per build. The init cache reads
-# SUMMIT_DEBUG_LINES, so it goes before -C.
-cmake -DSUMMIT_DEBUG_LINES=ON -S "$SRC" -B "$B" -G Ninja -C "$SUMMIT_DIR/engine/arm64/rpi4-gl/init-cache-rtc.cmake" \
+# apps/store-symbols.py keeps them per build. _FORTIFY_SOURCE where the SDK's
+# libroot has the checking functions (summit/hardening.sh; the init cache
+# adds the rest of the hardening). The init cache reads SUMMIT_DEBUG_LINES
+# and SUMMIT_FORTIFY_SOURCE, so they go before -C.
+cmake -DSUMMIT_DEBUG_LINES=ON -DSUMMIT_FORTIFY_SOURCE="$SUMMIT_FORTIFY_SOURCE" -S "$SRC" -B "$B" -G Ninja \
+	-C "$SUMMIT_DIR/engine/arm64/rpi4-gl/init-cache-rtc.cmake" \
 	-DCMAKE_TOOLCHAIN_FILE="$TC" -DCMAKE_BUILD_TYPE=Release "${options[@]}" > "$B/configure.log" 2>&1 \
 	|| { tail -40 "$B/configure.log"; die "WebKit configure failed (log: $B/configure.log)"; }
 grep -E "^-- (Enabled|  ENABLE_WEB_RTC|  USE_SKIA|  ENABLE_WEBGL )" "$B/configure.log" | head -10 || true

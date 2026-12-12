@@ -1039,6 +1039,16 @@ SUMMIT_COMPAT_RPATH=""
 # Raise to replace a package built from the same Summit commit.
 SUMMIT_REVISION=${SUMMIT_REVISION:-1}
 PATCHELF=${PATCHELF:-patchelf}
+# The hardening of what Summit's packages carry (summit#458): the browser and
+# libWebKitLegacy are built with it here, the engine and its libraries by
+# summit/build-engine.sh and summit/build-deps.sh.
+. "$AIROS_CI/summit/hardening.sh"
+# check_summit_hardening [--skip DIR]...: the staged ELF files have it
+# (summit/check-hardening.py); the build fails when one lost a flag.
+check_summit_hardening() {
+	python3 "$AIROS_CI/summit/check-hardening.py" "$STAGE" "$SYSROOT" "$SUMMIT_FORTIFY_SOURCE" "$@" \
+		|| die "a Summit binary lacks its hardening (above; summit/hardening.sh)"
+}
 
 # Versions from the Summit commit's time (UTC): 0.1.0~git20261005.1811 for the
 # browser, 1.10.1~git20261005.1811 for the engine (newer than the hand-made
@@ -1309,6 +1319,14 @@ $system_requires
 $quic_requires$codec_requires}
 INFO
 	DROPPED="(none)"
+	# The private Mesa and a release's compatibility libraries are not built
+	# with Summit's flags. A Summit commit from before summit#458 configures
+	# the engine without them (its init cache): not checked then.
+	if grep -q noexecstack "$SUMMIT_ENGINE_BUILD/CMakeCache.txt"; then
+		check_summit_hardening --skip "$engine/mesa" --skip "$engine/lib/compat"
+	else
+		note "summit_webkit: this Summit commit builds its engine without the hardening (summit#458); not checked"
+	fi
 	finish_package summit_webkit "$engine/WebProcess" "$engine/NetworkProcess"
 }
 
@@ -1375,9 +1393,8 @@ PY
 		ln -s "$SUMMIT_LIBS/lib/$name" "$tls/lib/${name%.4}"
 	done
 	# -g1: line tables for crash reports (kept by keep_symbols; the package
-	# is stripped). -fstack-protector-strong: libroot has the guard and
-	# __stack_chk_fail (summit#458).
-	local flags=(-std=c++23 -O2 -g1 -fstack-protector-strong -Wall -Wextra -Wno-multichar -DBUILDING_HAIKU__=1
+	# is stripped). The stack protector and FORTIFY: summit/hardening.sh.
+	local flags=(-std=c++23 -O2 -g1 $SUMMIT_HARDEN_CFLAGS -Wall -Wextra -Wno-multichar -DBUILDING_HAIKU__=1
 		-I"$work/engine/include" -DSUMMIT_MODERN_WEBKIT=1 -I"$SRC/src" -I"$SRC/vendor"
 		-I"$private/netservices" -I"$private" -I"$tls/include" -I"$FARM/include"
 		-I"$FARM/include/scintilla" -I"$FARM/include/lexilla")
@@ -1423,7 +1440,7 @@ PY
 		-Wl,-rpath-link,"$SYSROOT/boot/system/lib" -Wl,-rpath,"$ENGINE_DIR/lib$SUMMIT_COMPAT_RPATH" \
 		-lWebKit -lJavaScriptCore -lbe -lstdc++ -lroot -lnetwork -lcrypto -lbnetapi \
 		-ltranslation -ltracker -lgame -lscintilla -llexilla -lcurl -lcolumnlistview \
-		-Wl,--hash-style=both -Wl,--build-id=sha1 -o "$BUILDDIR/Summit"
+		-Wl,--hash-style=both -Wl,--build-id=sha1 $SUMMIT_HARDEN_LDFLAGS -o "$BUILDDIR/Summit"
 	"$TOOLS/rc/rc" -I "$SRC/resources" -o "$BUILDDIR/Summit.rsrc" "$SRC/resources/Summit.rdef"
 
 	stage_begin
@@ -1483,6 +1500,7 @@ $browser_requires
 INFO
 	DROPPED="(none)"
 	add_attributes "$BUILDDIR/Summit.rsrc" apps/Summit
+	check_summit_hardening
 	finish_package summit apps/Summit
 }
 
@@ -1528,8 +1546,8 @@ build_summit_webkitlegacy() {
 	local link="-Wl,-rpath-link,$SUMMIT_ENGINE_BUILD/lib -Wl,-rpath-link,$SUMMIT_LIBS/lib"
 	link+=" -Wl,-rpath-link,$TLS_DEPS/lib -Wl,-rpath-link,$GL_SYSTEM/lib"
 	[[ -z $SUMMIT_SYSLIBS ]] || link+=" -Wl,-rpath-link,$SUMMIT_SYSLIBS/lib"
-	link+=" -Wl,-rpath-link,$SYSROOT/boot/system/lib -Wl,--build-id=sha1"
-	make -C "$SRC/legacy" -s -j"$JOBS" OUT="$BUILDDIR" CXX="$CXX_T" CXXFLAGS="-O2 -g1" \
+	link+=" -Wl,-rpath-link,$SYSROOT/boot/system/lib -Wl,--build-id=sha1 $SUMMIT_HARDEN_LDFLAGS"
+	make -C "$SRC/legacy" -s -j"$JOBS" OUT="$BUILDDIR" CXX="$CXX_T" CXXFLAGS="-O2 -g1 $SUMMIT_HARDEN_CFLAGS" \
 		LDFLAGS="$link" VERSION="$SUMMIT_WEBKITLEGACY_API" \
 		ENGINE_HEADERS="$work/engine/include" ENGINE_LIB="$SUMMIT_ENGINE_BUILD/lib" \
 		ENGINE_RUNPATH="$ENGINE_DIR/lib" PRIVATE_HEADERS="$develop/headers/private" \
@@ -1593,6 +1611,7 @@ replaces {
 }
 INFO
 	DROPPED="(none)"
+	check_summit_hardening
 	finish_package summit_webkitlegacy "lib/$library"
 }
 
