@@ -174,7 +174,8 @@ if [[ ${FORCE:-0} == 1 || ! -f $W/stamp || $(cat "$W/stamp") != "$STAMP" ]] \
 		ssl_requires=$'\tlib:libssl\n\tlib:libcrypto'
 	fi
 	haiku_requires="haiku >= r1~beta6"
-	[[ $SDK_NAME == "$ARCH" ]] || haiku_requires="haiku >= $HAIKU_REVISION"
+	# stock Haiku: the release, not the SDK's hrev (Summit #554)
+	[[ $SDK_NAME == "$ARCH" ]] || haiku_requires="haiku >= ${HAIKU_REVISION%%_*}"
 	cat > "$pkg/.PackageInfo" <<INFO
 name			summit_tor
 version			$version-$revision

@@ -14,9 +14,10 @@
 #   every program was marked RWE (Haiku never ran stacks executable);
 # - _FORTIFY_SOURCE=3, only where the SDK's libroot has the __*_chk functions
 #   (air/OS's from haiku 4236e95d9f, with headers/posix/fortify): stock Haiku's
-#   has none and could not load a binary that imports them. The packages
-#   require the SDK's Haiku revision or later (SUMMIT_HAIKU_REQUIRES), so an
-#   older air/OS gets the new libroot with them.
+#   has none and could not load a binary that imports them. The air/OS
+#   packages require the SDK's revision or later (SUMMIT_HAIKU_REQUIRES), so
+#   an older air/OS gets the new libroot with them; the stock Haiku packages
+#   require only the release (r1~beta6) and are never built with FORTIFY.
 SUMMIT_FORTIFY_SOURCE=0
 [[ ! -f $SYSROOT/boot/system/develop/headers/posix/fortify/fortify.h ]] || SUMMIT_FORTIFY_SOURCE=3
 SUMMIT_HARDEN_CFLAGS="-fstack-protector-strong"

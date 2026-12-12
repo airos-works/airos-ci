@@ -1027,8 +1027,13 @@ if [[ $SDK_NAME == "$ARCH" ]]; then
 else
 	# "Haiku R1/beta6", "Haiku hrev60523" (sdk/build-release-sdk.sh)
 	SUMMIT_FOR=${HAIKU_TARGET_NAME:-Haiku R1/beta6}
-	# the release it was built against, or anything later
-	SUMMIT_HAIKU_REQUIRES="haiku >= $HAIKU_REVISION"
+	# The release it was built against, without the SDK's hrev
+	# (r1~beta6_hrev60523 -> r1~beta6), so Haiku's own nightlies and Haiku
+	# distributions with other revision numbers install it as well (Summit
+	# #554). Stock Haiku keeps libbe's and libroot's ABI within a release;
+	# the libraries it takes from HaikuPorts or the image keep their own
+	# "lib:... >= version" requirements (release-requires.py).
+	SUMMIT_HAIKU_REQUIRES="haiku >= ${HAIKU_REVISION%%_*}"
 fi
 # Haiku libraries the release's image lacks (COMPAT_LIBS, the SDK's: arm64
 # Haiku's Media Kit and Game Kit) go into the engine's lib/compat, which

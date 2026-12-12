@@ -60,7 +60,8 @@ else
 		sdks+=("$arch ${name:-the ${TARGET/r1beta/R1\/beta} release} ($(cat "$sdk/revision" 2>/dev/null || echo unknown))")
 	done
 	SDK_TEXT="Haiku SDK: $(IFS=';'; echo "${sdks[*]}" | sed 's/;/; /g'), not air/OS."
-	INSTALL_TEXT='For a stock Haiku installation, not air/OS. Install the packages together with `pkgman install ./<file>...`, which also installs what they need from HaikuPorts (on x86_64; the arm64 packages need nothing more).'
+	release=${TARGET/r1beta/R1\/beta}
+	INSTALL_TEXT="For a stock Haiku installation, not air/OS: Haiku $release or any later Haiku, including nightlies and other systems built on Haiku (the packages require \`haiku >= ${TARGET/r1beta/r1~beta}\`, not the SDK's hrev). Install the packages together with \`pkgman install ./<file>...\`, which also installs what they need from HaikuPorts (on x86_64; the arm64 packages need nothing more)."
 fi
 
 note "release $TAG -> $short"
