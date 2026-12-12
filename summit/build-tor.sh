@@ -52,7 +52,7 @@ JOBTMP=${RUNNER_TEMP:-$AIROS_WORK/tmp-summit}
 OUT_LIST=${OUT_LIST:-$JOBTMP/packages.txt}
 
 # Raised when the package changes and the forks do not.
-PACKAGING=1
+PACKAGING=2
 
 P=$SUMMIT_ROOT/deps
 SSL_PC=$P/openssl3/lib/pkgconfig
