@@ -259,6 +259,7 @@ any=$AIROS_PACKAGES/any
 system_packages=()
 # x86_64: HaikuPorts packages that replace the build system list's older builds
 replaced=()
+optional=()
 for app in "${IMAGE_APPS[@]}"; do
 	file=$(ls "$pool/$app"-[0-9]*-"$ARCH".hpkg 2>/dev/null | head -n 1 || true)
 	[[ -n $file ]] || die "$app left the package pool during the build"
@@ -630,6 +631,19 @@ PY
 			[[ ${system_packages[$i]} != "$name" ]] || unset 'system_packages[$i]'
 		done
 		replaced+=("$(basename "$file")")
+		if [[ $name == gcc_syslibs ]]; then
+			# The installer's optional GCC requires exactly its own
+			# gcc_syslibs version. GCC 15 also needs libmpfr >= 6.2.2.
+			# Keep both out of the live system and SDK (#277).
+			compiler=$(AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK \
+				"$AIROS_CI/deps/haikuports.py" fetch --no-deps x86_64 gcc mpfr) \
+				|| die "cannot get the optional compiler for $file"
+			mkdir -p "$WORK/optional"
+			for package in $compiler; do
+				cp "$package" "$WORK/optional/"
+				optional+=("$(basename "$package")")
+			done
+		fi
 	done
 	[[ -z $replace ]] || echo "HaikuPorts packages newer than the build system's: ${replaced[*]}"
 	echo "HaikuPorts packages jam installs: ${system_packages[*]}"
@@ -768,6 +782,11 @@ fi
 	for file in "${replaced[@]}"; do
 		echo "SuppressHaikuImagePackages ${file%%-[0-9]*} ;"
 		echo "AIROS_CI_BASE_PACKAGES += $file ;"
+	done
+	for file in "${optional[@]}"; do
+		echo "SuppressHaikuImagePackages ${file%%-[0-9]*} ;"
+		echo "SEARCH on <airos-optional>$file = $WORK/optional ;"
+		echo "AddPackageFilesToHaikuImage _packages_ : <airos-optional>$file ;"
 	done
 	if [[ $TARGET == apple ]]; then
 		# The Mac's image definition includes the CI one itself. A product
