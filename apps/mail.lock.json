@@ -2,7 +2,7 @@
   "airos_mail": {
     "repository": "https://github.com/airos-works/mail.git",
     "branch": "main",
-    "commit": "305a55afa396d06f9a90341275acd9b429d42fc1",
+    "commit": "483c01b560c02ccb5cb1768528601a1ed99a5a26",
     "source_directory": "mail",
     "binary": "Mail",
     "menu_folder": "Applications",
