@@ -249,7 +249,10 @@ done
 rm -f "$root/.PackageInfo"
 mkdir -p "$root/develop/headers"
 cp -a "$src/headers/private" "$root/develop/headers/"
-printf '*libgcc:\n-lgcc_s -lgcc\n\n' > "$new/shared-unwinder.specs"
+# libgcc_s ahead of libgcc's private unwinder copy, and GNU hash tables next to
+# the SysV ones (haiku#200), for everything linked with the specs file.
+printf '*libgcc:\n-lgcc_s -lgcc\n\n*link:\n+ --hash-style=both\n\n' \
+	> "$new/shared-unwinder.specs"
 mkdir -p "$new/compat/lib"
 [[ ${#COMPAT[@]} == 0 ]] || cp "${COMPAT[@]/#/$compat_dir/}" "$new/compat/lib/"
 # The compiler, and the host rc and xres with their libraries.
