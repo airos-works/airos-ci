@@ -492,18 +492,16 @@ if [[ $ARCH == x86_64 ]]; then
 	done
 	cp "$gl"/amdgpu/packages/*.hpkg "$WORK/packages/"
 	for file in lib/libEGL_mesa.so.0 lib/libvulkan_radeon.so lib/wayland-server-inproc.so \
+			lib/libwayland-client.so.0 \
 			lib/libvulkan_nouveau_drm.so lib/dri/nouveau_drv_video.so \
 			add-ons/media/plugins/amduvd; do
 		[[ -e $gl/amdgpu/userland/$file ]] \
 			|| die "no $file in $gl/amdgpu/userland (deps/build-amdgpu.sh)"
 	done
 	cp -a "$gl/amdgpu/userland" "$WORK/amdgpu"
-	# The in-process Wayland server built with the user land, for every
-	# machine: in system/non-packaged/lib it comes before HaikuPorts'
-	# wayland_server, so GTK, Firefox and Vulkan windows get the desktop's
-	# scale on NVIDIA and other PCs too (on AMD ones the boot script leaves
-	# this copy alone, the user land's is the same file).
-	cp "$gl/amdgpu/userland/lib/wayland-server-inproc.so" "$WORK/libs/"
+	# Pair the server with the client that signals disconnect before freeing
+	# the display. Both take precedence over HaikuPorts on every GPU (#288).
+	cp "$gl/amdgpu/userland/lib/"{wayland-server-inproc.so,libwayland-client.so.0} "$WORK/libs/"
 	# Qt (deps/build-qt-airos.sh): the patched qt6_base goes in as a file, so
 	# Qt programs installed later (Telegram from HaikuDepot) use it; of what it
 	# needs, jam installs the packages its HaikuPorts list has
@@ -541,11 +539,13 @@ for f in sorted(glob.glob(os.path.join(directory, "*.hpkg"))):
 print("\n".join(sorted({r for r in requires if not any(satisfies(p, r) for p in provides)})))
 PY
 )
+	# Include gcc_syslibs in the strict pin comparison below. The SDK resolver
+	# otherwise accepts 6.0.32 for llvm21_libs' libstdc++ >= 6.0.34 (#277).
 	# What is in $WORK/packages already is not fetched again as a dependency:
 	# HaikuPorts' qt6_base came in for qt6_declarative next to the patched one,
 	# and the image had both (airos-works/haiku#46).
 	files=$(AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK \
-		"$AIROS_CI/deps/haikuports.py" fetch --have "$WORK/packages" x86_64 nodejs22 $requires) \
+		"$AIROS_CI/deps/haikuports.py" fetch --have "$WORK/packages" x86_64 nodejs22 gcc_syslibs $requires) \
 		|| die "HaikuPorts cannot provide what the image's packages require"
 	# Architecture-neutral packages that the build system's list names under
 	# the architecture (file_data, which file and with it python3.12 need: jam

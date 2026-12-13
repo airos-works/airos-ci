@@ -41,10 +41,9 @@
 #   FFmpeg (static)         airos-works/ffmpeg airos-6.1.6, H.264, HEVC, VP9,
 #                           AV1, MPEG-2 and VC-1 with VA-API only, for the
 #                           amdgpu_va media add-on
-#   in-process Wayland      airos-works/wayland-server airos: X547's server with
-#   server                  the desktop's scale for GTK, Firefox and Vulkan
-#                           windows; ahead of HaikuPorts' wayland_server in
-#                           the library path where it is linked into place
+#   Wayland client and      X547/wayland with the disconnect hook, paired with
+#   in-process server       airos-works/wayland-server for GTK, Firefox and
+#                           Vulkan windows at the desktop's scale
 #
 # All of them for /boot/system/non-packaged, where they find each other
 # through their RPATH. Results in $AIROS_ROOT/gl/x86_64-amdgpu:
@@ -115,12 +114,14 @@ fi
 
 AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK "$AIROS_CI/deps/haikuports.py" fetch --no-deps x86_64 \
 	"${HAIKUPORTS[@]}" | xargs -n1 basename > "$W/haikuports.txt"
-key=$(cat "$0" "$W/haikuports.txt" <(printf '%s\n' "$DRM_COMMIT" "$VA_COMMIT" "$GLVND_COMMIT" \
+disconnect_patch=$AIROS_CI/deps/recipes/patches/wayland-1.21.0-ips-disconnect.patch
+key=$(cat "$0" "$W/haikuports.txt" "$AIROS_CI/lib/wayland-scanner.sh" "$disconnect_patch" \
+	<(printf '%s\n' "$DRM_COMMIT" "$VA_COMMIT" "$GLVND_COMMIT" \
 	"$MESA_COMMIT" "$FFMPEG_COMMIT" "$WLS_COMMIT" "$I965_COMMIT" "$GMM_COMMIT" "$IHD_COMMIT") \
 	| sha256sum | cut -c1-16)
 if [[ ${FORCE:-0} != 1 && ${CLEAN:-0} != 1 && -f $OUT/key && $(cat "$OUT/key") == "$key" \
 		&& -f $OUT/root/lib/libEGL_mesa.so.0 && -f $OUT/root/lib/dri/iHD_drv_video.so \
-		&& -f $OUT/addon/lib/libavcodec.a ]]; then
+		&& -f $OUT/root/lib/libwayland-client.so.0 && -f $OUT/addon/lib/libavcodec.a ]]; then
 	echo "GPU user land unchanged ($key): $OUT"
 	exit 0
 fi
@@ -364,6 +365,19 @@ meson_build mesa "$W/mesa" "$POSITIVE" "$MAPPER" \
 	-Dlibunwind=disabled -Dlmsensors=disabled -Dspirv-tools=disabled \
 	-Dbuild-tests=false '-Dtools=[]'
 
+# Use the same disconnect hook as the Apple image. Only replace the client:
+# keep HaikuPorts' server library, cursor and EGL shims (#288).
+rm -rf "$W/wayland-client" "$W/build-wayland-client"
+wayland_source "$W/wayland-client"
+wl_src=$W/wayland-client/wayland-$WAYLAND_REV
+patch -d "$wl_src" -p1 -s < "$disconnect_patch"
+mcross meson setup "$W/build-wayland-client" "$wl_src" --cross-file="$W/cross.ini" \
+	--native-file="$W/native.ini" --buildtype=release -Ddocumentation=false -Dtests=false \
+	-Dscanner=false -Ddtd_validation=false -Dc_args="--sysroot=$GLROOT $TLS" \
+	-Dc_link_args="--sysroot=$GLROOT -specs=$UNWIND_SPECS $RPATH"
+mcross meson compile -C "$W/build-wayland-client" -j"$JOBS" wayland-client
+cp -L "$W/build-wayland-client/src/libwayland-client.so.0" "$INSTALL$PREFIX/lib/"
+
 # the in-process Wayland server (lib/wayland-server-inproc.so), which
 # libwayland-client loads by name through the library path
 meson_build wayland-server "$W/wayland-server" "" "$RPATH" --wrap-mode=nofallback
@@ -435,12 +449,12 @@ for lib in libGL.so.1 libEGL.so.1 libGLESv2.so.2 libEGL_mesa.so.0 libvulkan_rade
 		libvulkan_nouveau_drm.so libvulkan_intel.so libdrm.so.2 libdrm_amdgpu.so.1 \
 		libdrm_nouveau.so.2 libdrm_intel.so.1 libva.so.2 libva-drm.so.2 \
 		dri/radeonsi_drv_video.so dri/nouveau_drv_video.so dri/i965_drv_video.so \
-		dri/iHD_drv_video.so libigdgmm.so.12 wayland-server-inproc.so; do
+		dri/iHD_drv_video.so libigdgmm.so.12 libwayland-client.so.0 wayland-server-inproc.so; do
 	[[ -e $root/lib/$lib ]] || die "no $lib"
 done
-printf 'libdrm %s\nlibva %s\nlibglvnd %s\nmesa %s\nintel-vaapi-driver %s\ngmmlib %s\nmedia-driver %s\nffmpeg %s\nwayland-server %s\nllvm %s\nrust %s\n' \
+printf 'libdrm %s\nlibva %s\nlibglvnd %s\nmesa %s\nintel-vaapi-driver %s\ngmmlib %s\nmedia-driver %s\nffmpeg %s\nwayland-server %s\nwayland-client %s\nllvm %s\nrust %s\n' \
 	"$DRM_COMMIT" "$VA_COMMIT" "$GLVND_COMMIT" "$MESA_COMMIT" "$I965_COMMIT" "$GMM_COMMIT" "$IHD_COMMIT" \
-	"$FFMPEG_COMMIT" "$WLS_COMMIT" \
+	"$FFMPEG_COMMIT" "$WLS_COMMIT" "$WAYLAND_REV" \
 	"$llvm_version" "$(rustc --version)" > "$W/sources.txt"
 rsync -rlc --chmod=g+rwX --delete "$root/" "$OUT/root/"
 rsync -rlc --chmod=g+rwX --delete "$ADDON/" "$OUT/addon/"
