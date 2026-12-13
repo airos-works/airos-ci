@@ -420,13 +420,23 @@ boot() {
 			break
 		fi
 	done
-	# The guest tests run from a launch job at boot; give them up to two
-	# minutes more to finish (a test kills itself after one).
-	local waited
-	for ((waited = 0; waited < 120; waited += 5)); do
+	# An emulated arm64 boot can take over two minutes to run the suite.
+	# Allow two minutes without a new test starting, five minutes total.
+	# The guest's one-minute limit on each test still applies.
+	local waited started=0 count deadline=120
+	for ((waited = 0; waited < deadline && waited < 300; waited += 5)); do
 		[[ -n $guest_tests && $result == PASS ]] || break
 		kill -0 $qemu_pid 2>/dev/null || break
+		if grep -aqE "Welcome to Kernel Debugging Land|PANIC:" "$serial"; then
+			result=FAIL
+			break
+		fi
 		grep -aq "GUEST TESTS DONE" "$serial" && break
+		count=$(grep -acE 'GUEST TEST [^: ]+: start' "$serial" || true)
+		if (( count > started )); then
+			started=$count
+			deadline=$((waited + 120))
+		fi
 		sleep 5
 	done
 	if kill -0 $qemu_pid 2>/dev/null; then

@@ -118,6 +118,7 @@ def command_check(serial, directory):
         log = f.read().decode("utf-8", "replace")
     output = {name: [] for name in tests}
     status = {}
+    started = set()
     pattern = re.compile(rf"{PREFIX} ([^:\s]+): (.*)")
     for line in log.splitlines():
         match = pattern.search(line)
@@ -127,13 +128,14 @@ def command_check(serial, directory):
         exit_match = re.fullmatch(r"exit (\d+)", text)
         if exit_match:
             status[name] = int(exit_match.group(1))
-        elif text != "start":
+        elif text == "start":
+            started.add(name)
+        else:
             output[name].append(text)
-    finished = DONE in log
     passed = True
     for name in tests:
         if name not in status:
-            state = "did not finish" if finished or output[name] else "did not run"
+            state = "did not finish" if name in started or output[name] else "did not run"
             print(f"guest test {name}: FAIL ({state})")
             passed = False
         elif status[name] != 0:

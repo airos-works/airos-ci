@@ -935,8 +935,10 @@ if [[ $TARGET == x86_64 ]]; then
 fi
 xz "${xz_options[@]}" -c "$BUILD/$IMAGE" > "$dest/$IMAGE.xz"
 for test in "${guest_tests[@]}"; do
-	program=$(find "$BUILD/objects/haiku/$ARCH" -path '*/release/tests/*' -type f \
-		-name "$test" | head -n 1)
+	# SimpleTest follows its Jamfile. MobilePlayground's visual test is
+	# built beside the application in release/apps/playground.
+	program=$(find "$BUILD/objects/haiku/$ARCH/release"/{tests,apps} \
+		-type f -name "$test" -print -quit)
 	[[ -n $program ]] || die "guest test $test was not built"
 	mkdir -p "$dest/guest-tests"
 	cp "$program" "$dest/guest-tests/"
