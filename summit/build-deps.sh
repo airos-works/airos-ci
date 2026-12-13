@@ -439,7 +439,10 @@ r_libavif() { # AVIF images (WebKit's USE_AVIF): decoding only, with dav1d
 		-DAVIF_BUILD_TESTS=OFF -DAVIF_BUILD_EXAMPLES=OFF
 }
 r_scintilla() { # a release without HaikuPorts (arm64 Haiku): the developer tools' editor
-	# component, as deps/recipes/scintilla.sh builds it for the air/OS images
+	# component, as deps/recipes/scintilla.sh builds it for the air/OS images.
+	# The checkout is kept between builds and make does not see new flags
+	# (summit#458's hardening was skipped as "Nothing to be done"): clean first.
+	make -C haiku clean
 	make -C haiku -j"$JOBS" CXX="$CXX $HARDEN_C $HARDEN_LD" AR="$AR"
 	mkdir -p "$P/include/scintilla"
 	cp -a bin/libscintilla.so "$P/lib/"
@@ -450,6 +453,7 @@ r_scintilla() { # a release without HaikuPorts (arm64 Haiku): the developer tool
 r_lexilla() { # and its lexers (deps/recipes/lexilla.sh), against Scintilla's headers,
 	# which its makefile takes from ../scintilla: the checkout beside this one
 	[[ -d ../scintilla/include ]] || die "no Scintilla checkout beside Lexilla's (build scintilla first)"
+	make -C src clean
 	make -C src -j"$JOBS" CXX="$CXX $HARDEN_C $HARDEN_LD" AR="$AR"
 	mkdir -p "$P/include/lexilla"
 	cp -a bin/liblexilla.so "$P/lib/"
