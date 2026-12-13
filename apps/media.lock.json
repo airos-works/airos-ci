@@ -1,8 +1,8 @@
 {
-  "photocraft": {"repository": "https://github.com/airos-works/photocraft.git", "commit": "dbfb66c3ab3a8a88a32ed639a07cacdf9f81a075", "binary": "PhotoCraft"},
-  "lightcraft": {"repository": "https://github.com/airos-works/lightcraft.git", "commit": "568c51d43b4e259f7fbf9f2399a626182584de48", "binary": "LightCraft"},
-  "vectorcraft": {"repository": "https://github.com/airos-works/vectorcraft.git", "commit": "db0bcdb4e1de223e29efeab57b479da3b437ad17", "binary": "VectorCraft"},
-  "effectcraft": {"repository": "https://github.com/airos-works/effectcraft.git", "commit": "846c53badf2209e3c838d1e481e476728f7dbb2b", "binary": "EffectCraft"},
-  "filmcraft": {"repository": "https://github.com/airos-works/filmcraft.git", "commit": "18d2ea7e8ce1792bb4f519c7e344be40ad2e757c", "binary": "FilmCraft"},
+  "photocraft": {"repository": "https://github.com/airos-works/photocraft.git", "commit": "d562f7f7ffab2d2acc30f94725b7f7b37444c7de", "binary": "PhotoCraft"},
+  "lightcraft": {"repository": "https://github.com/airos-works/lightcraft.git", "commit": "02efba647dd198e65f450035f65aa1f374104a30", "binary": "LightCraft"},
+  "vectorcraft": {"repository": "https://github.com/airos-works/vectorcraft.git", "commit": "ccefbb4616960b940618c33cc2837e033065b558", "binary": "VectorCraft"},
+  "effectcraft": {"repository": "https://github.com/airos-works/effectcraft.git", "commit": "63c6f165c2781cfd1317fb0df73b710c65d8f945", "binary": "EffectCraft"},
+  "filmcraft": {"repository": "https://github.com/airos-works/filmcraft.git", "commit": "f73c266897dc6eb46b7b9d5a632445e41d19606a", "binary": "FilmCraft"},
   "craft-fonts": {"repository": "https://github.com/storytold/craft-fonts.git", "commit": "b076417b5880bd4154bd22f00695b1d28c6bea83"}
 }

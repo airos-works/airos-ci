@@ -1,8 +1,8 @@
 {
   "clipper": {"repository": "https://github.com/airos-works/clipper.git", "commit": "56f3b9d57f0ce9c3f64bb70c1e55a259af0a392e", "binary": "Clipper"},
-  "msga": {"repository": "https://github.com/airos-works/msga.git", "commit": "4baa428a40815929c40eaca86a11f9d99ed61ba3", "branch": "airos", "binary": "MSGA"},
-  "wordcraft": {"repository": "https://github.com/airos-works/wordcraft.git", "commit": "9a426f13b4eb3f8926ea702030cc4674771f152c", "binary": "WordCraft"},
-  "gridcraft": {"repository": "https://github.com/airos-works/gridcraft.git", "commit": "d95e79ed7babd0737368610f8505d1b3a53c0b65", "binary": "GridCraft"},
-  "deckcraft": {"repository": "https://github.com/airos-works/deckcraft.git", "commit": "d60040be7b785f8556e5145f5dd99e2ec7169cc1", "binary": "DeckCraft"},
-  "pdfcraft": {"repository": "https://github.com/airos-works/pdfcraft.git", "commit": "aa5a4bfa92643cca49c18b17f7c9c4424de71172", "binary": "PdfCraft"}
+  "msga": {"repository": "https://github.com/airos-works/msga.git", "commit": "34c66bafd7a50796ebe95abefe4ee9ee07d09ef9", "branch": "airos", "binary": "MSGA"},
+  "wordcraft": {"repository": "https://github.com/airos-works/wordcraft.git", "commit": "88e072703c166e0b36b085d3176c0d8f32d6b542", "binary": "WordCraft"},
+  "gridcraft": {"repository": "https://github.com/airos-works/gridcraft.git", "commit": "b1b897507d412c63ced07dba2bc18221a6ab4e5f", "binary": "GridCraft"},
+  "deckcraft": {"repository": "https://github.com/airos-works/deckcraft.git", "commit": "24e2807b012b9aa934151d2f7954448f2312aa25", "binary": "DeckCraft"},
+  "pdfcraft": {"repository": "https://github.com/airos-works/pdfcraft.git", "commit": "33874de4edab53b9e51ca3205f4508b138548902", "binary": "PdfCraft"}
 }
