@@ -1,4 +1,4 @@
 {
-  "figcraft": {"repository": "https://github.com/airos-works/figcraft.git", "commit": "c5da7a32cf3220fc569243a1a1850ec661ff030b", "branch": "airos", "binary": "FigCraft"},
+  "figcraft": {"repository": "https://github.com/airos-works/figcraft.git", "commit": "bba1efc5006d566d50d2a2741f56fd58ddaf6f04", "branch": "airos", "binary": "FigCraft"},
   "craft-fonts": {"repository": "https://github.com/storytold/craft-fonts.git", "commit": "37827adc41fd165f9a9234ac40f94dbad353aa69"}
 }
