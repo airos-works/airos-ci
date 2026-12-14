@@ -43,6 +43,21 @@ else
 	SYSLIBS=$SUMMIT_ROOT/sysroot/boot/system
 fi
 
+# The pinned arm64 nightly added Unicode menu shortcuts and a BMenu
+# SetFont override after beta6. Its libbe still exports the beta6 ABI, but
+# older systems (including RenkusOS) cannot bind the new constructors or
+# subclass vtables. Overlay just the two beta6 headers on Summit's private
+# SDK snapshot, leaving the shared SDK intact (summit#564).
+summit_menu_abi() {
+	local interface=boot/system/develop/headers/os/interface
+	local overlay=$SUMMIT_ROOT/menu-abi/$interface scratch=$SUMMIT_ROOT/menu-headers
+	mkdir -p "$overlay" "$scratch"
+	cp "$SYSROOT/$interface"/{Menu,MenuItem}.h "$scratch/"
+	patch --forward --fuzz=0 -s -d "$scratch" -p1 < "$AIROS_CI/summit/patches/arm64-beta6-menus.patch"
+	# The browser tracks these headers by mtime. Preserve unchanged files.
+	rsync -c "$scratch"/{Menu,MenuItem}.h "$overlay/"
+}
+
 summit_sdk() {
 	mkdir -p "$SUMMIT_ROOT"
 	# The Summit build server has no SDKs of its own: it mirrors the main
@@ -54,10 +69,15 @@ summit_sdk() {
 			"(for a Haiku release: sdk/build-release-sdk.sh $ARCH ${AIROS_TARGET:-})"
 		. "$AIROS_SDK/$SDK_NAME/env.sh"
 		# with the GL stack (deps/build-gl.sh) laid over it
-		local gl=()
+		local gl=() overlay=()
 		[[ ! -d $AIROS_ROOT/gl/$SDK_NAME/boot ]] || gl=("$AIROS_ROOT/gl/$SDK_NAME/")
+		if [[ $SDK_NAME == arm64-r1beta6 ]]; then
+			summit_menu_abi
+			overlay=("$SUMMIT_ROOT/menu-abi/")
+		fi
+		# rsync takes the first copy of a duplicate path, so menu-abi goes first.
 		# group-writable, as the server's trees are (packages carry 0755)
-		rsync -rlc --chmod=g+rwX --delete "$SYSROOT/" "${gl[@]}" "$SUMMIT_ROOT/sysroot/"
+		rsync -rlc --chmod=g+rwX --delete "${overlay[@]}" "$SYSROOT/" "${gl[@]}" "$SUMMIT_ROOT/sysroot/"
 		rsync -rlc --chmod=g+rwX --delete "${CROSS%/bin/*}/" "$SUMMIT_ROOT/cross-tools/"
 		cp "$UNWIND_SPECS" "$SUMMIT_ROOT/shared-unwinder.specs"
 		# Haiku libraries the release's image lacks, which the engine

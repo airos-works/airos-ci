@@ -1,0 +1,35 @@
+--- a/Menu.h
++++ b/Menu.h
+@@ -72,3 +71,0 @@
+-	virtual	void				SetFont(const BFont* font,
+-									uint32 mask = B_FONT_ALL);
+-
+@@ -186 +183 @@
+-	friend status_t _init_menu_info_();
++	friend status_t _init_interface_kit_();
+--- a/MenuItem.h
++++ b/MenuItem.h
+@@ -25 +25 @@
+-									uint32 shortcut = 0, uint32 modifiers = 0);
++									char shortcut = 0, uint32 modifiers = 0);
+@@ -38 +38 @@
+-			void				SetShortcut(uint32 shortcut, uint32 modifiers);
++	virtual	void				SetShortcut(char shortcut, uint32 modifiers);
+@@ -44 +44 @@
+-			uint32				Shortcut(uint32* _modifiers = NULL) const;
++			char				Shortcut(uint32* _modifiers = NULL) const;
+@@ -50,3 +49,0 @@
+-private:
+-	virtual	void				_OldSetShortcut(char shortcut, uint32 modifiers);
+-
+@@ -98 +95 @@
+-			void				_DrawControlChar(int32 shortcut, BPoint where);
++			void				_DrawControlChar(char shortcut, BPoint where);
+@@ -110 +107 @@
+-			char				_unused;
++			char				fShortcutChar;
+@@ -115 +111,0 @@
+-			uint32				fShortcut;
+@@ -117 +113 @@
+-			uint32				_reserved[2];
++			uint32				_reserved[3];

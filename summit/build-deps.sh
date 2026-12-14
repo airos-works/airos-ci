@@ -636,6 +636,12 @@ for name in "${ORDER[@]}"; do
 	chain=$(printf '%s %s %s %s %s %s' "$chain" "$FORK_COMMIT" "$(declare -f "$fn" | sha256sum)" "$LINK" \
 		"$HARDEN_C" "$HARDEN_LD" \
 		| sha256sum | cut -c1-16)
+	# The stock arm64 editor constructs BMenuItems. Drop cached builds
+	# made with the nightly's newer menu ABI (summit#564).
+	if [[ $name == scintilla ]]; then
+		chain=$(printf '%s' "$chain" | cat - "$SYSROOT/boot/system/develop/headers/os/interface"/{Menu,MenuItem}.h \
+			| sha256sum | cut -c1-16)
+	fi
 	if [[ ${FORCE:-0} != 1 && -f $W/$name.stamp && $(cat "$W/$name.stamp") == "$chain" ]]; then
 		echo "== $name (up to date)"
 		continue

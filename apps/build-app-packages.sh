@@ -423,6 +423,13 @@ needed_libraries() {
 finish_package() {
 	local name=$1 version file
 	shift
+	# Check the exact ELF files after stripping, RPATH changes and resources,
+	# including private Mesa and the compatibility libraries (summit#563/564).
+	case $name in
+		summit|summit_webkit|summit_webkitlegacy)
+			python3 "$APPS/summit/tools/release/check-haiku-loader.py" "$ARCH" "$STAGE" \
+				|| die "$name failed Summit's runtime loader checks" ;;
+	esac
 	version=$(info_field version "$STAGE/.PackageInfo")
 	file=$OUT/$name-$version-$ARCH.hpkg
 	mkdir -p "$OUT"
@@ -1069,6 +1076,10 @@ summit_versions() {
 # dependencies with that library's own RPATH only, so every library of the
 # engine needs one.
 set_rpath() {
+	if [[ $ARCH == arm64 && $1 == "$STAGE/lib/summit-webkit/"* ]]; then
+		python3 "$AIROS_CI/summit/arm64-rpath.py" "$PATCHELF" "$1" "$2"
+		return
+	fi
 	"$PATCHELF" --force-rpath --set-rpath "$2" "$1"
 }
 
@@ -1403,6 +1414,14 @@ PY
 		-I"$work/engine/include" -DSUMMIT_MODERN_WEBKIT=1 -I"$SRC/src" -I"$SRC/vendor"
 		-I"$private/netservices" -I"$private" -I"$tls/include" -I"$FARM/include"
 		-I"$FARM/include/scintilla" -I"$FARM/include/lexilla")
+	# The browser uses the shared SDK directly. Use the same menu headers
+	# as WebKit (summit/lib.sh), and the beta6 constructor for the SDK's
+	# prebuilt ColumnListView.o too. Its only call passes shortcut zero.
+	if [[ $SDK_NAME == arm64-r1beta6 ]]; then
+		flags+=(-I"$AIROS_ROOT/summit/$SDK_NAME/menu-abi/boot/system/develop/headers/os/interface")
+		"$OBJCOPY" --redefine-sym _ZN9BMenuItemC1EPKcP8BMessagejj=_ZN9BMenuItemC1EPKcP8BMessagecj \
+			"$SYSROOT/boot/system/develop/lib/libcolumnlistview.a" "$FARM/lib/libcolumnlistview.a"
+	fi
 	# src/core/BuildTarget.h
 	[[ $SDK_NAME == "$ARCH" ]] || flags+=(-DSUMMIT_AIROS=0 "-DSUMMIT_TARGET_NAME=\"$SUMMIT_FOR\"")
 	local source objects=() object
