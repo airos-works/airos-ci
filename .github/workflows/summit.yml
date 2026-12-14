@@ -75,6 +75,11 @@ on:
         required: false
         type: string
         default: x86_64 arm64
+      extension-handshake:
+        description: Require the Firefox content-script handshake in the x86_64 R1/beta6 VM before publishing
+        required: false
+        type: boolean
+        default: false
       airos-ci-ref:
         description: airos-ci revision with the build scripts
         required: false
@@ -104,6 +109,7 @@ jobs:
     timeout-minutes: 720
     outputs:
       haiku: ${{ steps.haiku.outcome }}
+      handshake: ${{ steps.handshake.outcome }}
     steps:
       - name: Check out ${{ github.repository }}
         uses: actions/checkout@v7
@@ -149,6 +155,16 @@ jobs:
               echo "- $release: \`$(basename "$package")\` ($(du -h "$package" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
             done < "$list"
           done
+
+      # Run outside the optional Haiku step. A broken shared extension
+      # implementation must stop both releases and the image package pool.
+      - name: Test the extension handshake in Summit
+        id: handshake
+        if: inputs.extension-handshake
+        timeout-minutes: 12
+        run: |
+          python3 tools/haiku-vm/test-extension-handshake.py \
+            /data1/airos/summit-pgo/vm "$RUNNER_TEMP/packages-r1beta6.txt"
 
       - name: Keep the packages with the run
         uses: actions/upload-artifact@v7
@@ -212,7 +228,7 @@ jobs:
   # what the pool here already has.
   pool:
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (!inputs.extension-handshake || needs.build.outputs.handshake == 'success') }}
     runs-on: [self-hosted, airos-build]
     timeout-minutes: 60
     steps:
