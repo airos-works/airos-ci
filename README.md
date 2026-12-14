@@ -63,7 +63,11 @@ engine for stock Haiku carries every library it needs that the image lacks
 - **Summit**, the default web browser (a post-install script makes it the
   preferred app for http/https links, HTML and XHTML), with its engine
   `summit_webkit`. The engine has GL compositing, WebGL, WebRTC and media
-  playback.
+  playback. The package declares the unprivileged `summitweb` account
+  (Summit's `resources/Summit.WebUser`, made by package_daemon at install or
+  first boot) that its web processes run as, and installs the fonts those
+  processes use in `data/Summit/Fonts` (Summit #522, Summit's
+  `docs/hardening.md`). The builds for stock Haiku have neither.
 - `summit_webkitlegacy` (Summit's `legacy/`): `libWebKitLegacy`, HaikuWebKit's
   BWebView API (WebPositive's) on Summit's engine, with Summit's developer
   tools as its web inspector. It provides, replaces and conflicts with

@@ -1439,6 +1439,14 @@ PY
 	fi
 	# src/core/BuildTarget.h
 	[[ $SDK_NAME == "$ARCH" ]] || flags+=(-DSUMMIT_AIROS=0 "-DSUMMIT_TARGET_NAME=\"$SUMMIT_FOR\"")
+	# Summit #522: on air/OS (not the builds for stock Haiku) the web
+	# processes run as the unprivileged account the package declares, from
+	# Summit revisions that have it (resources/Summit.WebUser).
+	local web_user=
+	if [[ $SDK_NAME == "$ARCH" && -f $SRC/resources/Summit.WebUser ]]; then
+		flags+=(-DSUMMIT_WEB_USER=1)
+		web_user=$SRC/resources/Summit.WebUser
+	fi
 	local source objects=() object
 	# Objects are kept between builds by their sources' times
 	# (object_is_current); other flags than they were built with start over.
@@ -1548,6 +1556,16 @@ requires {
 $browser_requires
 }
 INFO
+	if [[ -n $web_user ]]; then
+		# package_daemon makes the account (useradd) and picks its IDs. The
+		# account cannot read the profile, where Summit copies its fonts
+		# otherwise: they and their Fontconfig file go here, readable by all.
+		cat "$web_user" >> "$STAGE/.PackageInfo"
+		local font
+		for font in "$SRC"/resources/fonts/{*.ttf,*.txt,fonts.conf}; do
+			install_file 644 "$font" "data/Summit/Fonts/${font##*/}"
+		done
+	fi
 	DROPPED="(none)"
 	add_attributes "$BUILDDIR/Summit.rsrc" apps/Summit
 	check_summit_hardening
