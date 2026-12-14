@@ -1424,6 +1424,12 @@ PY
 	fi
 	# src/core/BuildTarget.h
 	[[ $SDK_NAME == "$ARCH" ]] || flags+=(-DSUMMIT_AIROS=0 "-DSUMMIT_TARGET_NAME=\"$SUMMIT_FOR\"")
+	# Only Summit on air/OS, and only sources with the matching web process.
+	local web_user=
+	if [[ $SDK_NAME == "$ARCH" && -f $SRC/resources/Summit.WebUser ]]; then
+		flags+=(-DSUMMIT_WEB_USER=1)
+		web_user=$SRC/resources/Summit.WebUser
+	fi
 	local source objects=() object
 	# Objects are kept between builds by their sources' times
 	# (object_is_current); other flags than they were built with start over.
@@ -1522,6 +1528,14 @@ requires {
 $browser_requires
 }
 INFO
+	if [[ -n $web_user ]]; then
+		# package_daemon allocates the IDs. No renderer access to profile/Fonts.
+		cat "$web_user" >> "$STAGE/.PackageInfo"
+		local font
+		for font in "$SRC"/resources/fonts/{*.ttf,*.txt,fonts.conf}; do
+			install_file 644 "$font" "data/Summit/Fonts/${font##*/}"
+		done
+	fi
 	DROPPED="(none)"
 	add_attributes "$BUILDDIR/Summit.rsrc" apps/Summit
 	check_summit_hardening
