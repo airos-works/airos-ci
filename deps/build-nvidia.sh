@@ -5,7 +5,8 @@
 # 1080 Ti and other Pascal cards), from the Haiku tree the x86_64 SDK was built
 # from and the forks:
 #
-#   nvidia_rm, nvidia_rm_modeset  kernel add-ons: X547's Haiku OS layer
+#   nvidia_rm, nvidia_rm_modeset, nvidia_rm_core
+#                                 kernel add-ons: X547's Haiku OS layer
 #                                 (haiku src/add-ons/kernel/drivers/graphics/
 #                                 nvidia_rm) on airos-works/open-gpu-kernel-modules,
 #                                 linked with the RM core of NVIDIA's 570.86.16
@@ -76,6 +77,9 @@ mkdir -p "$stage"
 cp -a "$OUT/add-ons/kernel" "$OUT/add-ons/accelerants" "$OUT/add-ons/media" "$stage/"
 ${CROSS}strip --strip-debug "$stage/accelerants/nvidia_rm.accelerant" "$stage/media/plugins/nvdec" \
 	"$stage"/kernel/drivers/bin/nvidia_rm "$stage"/kernel/drivers/bin/nvidia_rm_modeset
+# Older Haiku revisions have the core linked into nvidia_rm.
+core=$stage/kernel/drivers/bin/nvidia_rm_core
+[[ ! -f $core ]] || ${CROSS}strip --strip-debug "$core"
 [[ ! -f $stage/media/encoders/nvenc ]] || ${CROSS}strip --strip-debug "$stage/media/encoders/nvenc"
 # what went in, and NVIDIA's licence for the RM core
 nv=$(ls -d "$W"/work/NVIDIA-Linux-x86_64-*/ | head -n 1)

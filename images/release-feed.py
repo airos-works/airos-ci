@@ -624,6 +624,9 @@ def command_publish(args):
     if not os.path.isfile(os.path.join(staged, "release.json")):
         print(f"{image_dir} has no release for System Updater; nothing to publish")
         return
+    if args.target == "x86_64":
+        from installer_smoke import require_installer_smoke
+        require_installer_smoke(image_dir)
     release = json.load(open(os.path.join(staged, "release.json")))
     if release.get("target") != args.target:
         sys.exit(f"the release is for {release.get('target')}, not {args.target}")

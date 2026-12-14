@@ -4,9 +4,10 @@
 # Boot a built image in QEMU (no hardware) and check that it reaches the
 # desktop: the serial log must show input_server loading its add-ons (it
 # starts with the graphical session, after app_server), no kernel debugger
-# entry, and a screenshot of the screen 30 seconds later must not be blank.
-#   x86_64  qemu-system-x86_64 with KVM, booted three times: legacy BIOS with
-#           the ISO as a CD (bios-cd), then UEFI firmware (OVMF) with the ISO
+# entry, and a screenshot after the guest tests must not be blank.
+#   x86_64  qemu-system-x86_64 with KVM, booted four times: legacy BIOS with
+#           the ISO as a CD (bios-cd) and an EHCI stick (bios-usb), then
+#           UEFI firmware (OVMF) with the ISO
 #           written to a USB stick, booting from its MBR's EFI system
 #           partition as on a PC (uefi-usb), then the same from an NVMe drive
 #           (uefi-nvme), as the X399 and most PCs start
@@ -69,7 +70,21 @@ TARGET=${1:?usage: smoke-test.sh x86_64|arm64|rpi4|cubie|riscv64|apple [image di
 BUILD_NAME=$TARGET
 [[ $TARGET != apple ]] || BUILD_NAME=arm64
 DIR=${2:-$AIROS_ARTIFACTS/images/$TARGET/latest}
+# The workflow passes the eventual public directory. The dashboard runs
+# without an argument immediately after build-image.sh.
+publish=
+if [[ $TARGET == x86_64 ]]; then
+	pending=$AIROS_DATA/pending-images/$TARGET
+	if [[ -z ${2:-} && -d $pending/current ]]; then
+		DIR=$AIROS_ARTIFACTS/images/$TARGET/$(basename "$(readlink -f "$pending/current")")
+	fi
+	if [[ ${DIR%/*} == "$AIROS_ARTIFACTS/images/$TARGET" && -d $pending/${DIR##*/} ]]; then
+		publish=$DIR
+		DIR=$pending/${DIR##*/}
+	fi
+fi
 DIR=$(readlink -f "$DIR")
+[[ $TARGET != x86_64 ]] || rm -f "$DIR/smoke.log"
 TIMEOUT=${SMOKE_TIMEOUT:-240}
 # The image build's record (lib/status.py): the smoke test finishes it (the
 # trap below).
@@ -238,11 +253,23 @@ fi
 # The regression tests published with the image go into this copy of it and
 # run once at boot (images/guest-tests.py); bfs_shell is the image build's.
 guest_tests=
-if [[ -d $DIR/guest-tests && -n $(ls -A "$DIR/guest-tests") ]]; then
+if [[ $TARGET == x86_64 ]]; then
+	# Fail even if no guest programs were collected by the image build.
+	[[ -d $DIR/guest-tests && -n $(ls -A "$DIR/guest-tests") ]] || die "no x86_64 guest tests"
+	python3 "$AIROS_CI/images/image-package.py" require "$work/image" "$tools" airos_payload \
+		data/airos/non-packaged/add-ons/kernel/drivers/bin/nvidia_rm \
+		data/airos/non-packaged/add-ons/kernel/drivers/bin/nvidia_rm_modeset \
+		data/airos/non-packaged/add-ons/kernel/drivers/bin/nvidia_rm_core
+	cp -r "$DIR/guest-tests" "$work/guest-tests"
+	cp "$AIROS_CI/images/installer_test.sh" "$work/guest-tests/"
+	guest_tests=$work/guest-tests
+elif [[ -d $DIR/guest-tests && -n $(ls -A "$DIR/guest-tests") ]]; then
+	guest_tests=$DIR/guest-tests
+fi
+if [[ -n $guest_tests ]]; then
 	tools=$AIROS_BUILD/haiku-$BUILD_NAME/objects/linux/x86_64/release/tools
 	[[ -x $tools/bfs_shell/bfs_shell ]] || die "no bfs_shell in $tools for the guest tests"
-	python3 "$AIROS_CI/images/guest-tests.py" inject "$work/image" "$tools" "$DIR/guest-tests"
-	guest_tests=$DIR/guest-tests
+	python3 "$AIROS_CI/images/guest-tests.py" inject "$work/image" "$tools" "$guest_tests"
 fi
 
 # The debug kernel's copy of the image (with the guest tests too): its haiku
@@ -326,6 +353,15 @@ qemu_for() {
 		x86_64/bios-cd)
 			qemu=(qemu-system-x86_64 -enable-kvm -cpu host -m 4096 -smp 4
 				-cdrom "$image" -boot d -vga std) ;;
+		x86_64/bios-usb)
+			# Legacy installation media on an Ivy Bridge PC (haiku#344).
+			# Use a writable snapshot and SeaBIOS's USB 2 boot path.
+			qemu=(qemu-system-x86_64 -enable-kvm -cpu IvyBridge -m 8066 -smp 4
+				-device ich9-usb-ehci1,id=ehci
+				-drive if=none,id=stick,format=raw,snapshot=on,file="$image"
+				-device usb-storage,bus=ehci.0,drive=stick,removable=on,bootindex=1
+				-vga std)
+			must_log=('Mounted boot partition: /dev/disk/usb/|the stick was not mounted') ;;
 		x86_64/uefi-nvme)
 			# The drive is the only disk, so OVMF boots it by itself. Four
 			# CPUs: the driver gives each its I/O queue and interrupt.
@@ -416,7 +452,8 @@ boot() {
 		fi
 		if grep -aq "AddOnManager::" "$serial"; then
 			result=PASS
-			sleep 30   # let the desktop (or the first-start dialog) draw
+			# On x86 the guest itself waits for the Installer window.
+			[[ $TARGET == x86_64 ]] || sleep 30
 			break
 		fi
 	done
@@ -473,6 +510,29 @@ boot() {
 			details+=$'\n'"$tests_report"
 		fi
 	fi
+	# Check again after the settle time and guest tests. A panic can leave
+	# a perfectly colourful screenshot and AddOnManager in the log.
+	if grep -aqE "Welcome to Kernel Debugging Land|PANIC:" "$serial"; then
+		result=FAIL
+		details+=$'\n'"kernel debugger or panic during boot"
+	fi
+	if [[ $TARGET == x86_64 ]]; then
+		# QEMU has no NVIDIA card. Require a real probe with user add-ons
+		# enabled and reject the old unconditional RM startup (haiku#344).
+		if ! grep -aqF 'nvidia_rm: no supported PCI display controller' "$serial" \
+			|| grep -aqE 'nvidia_rm: module_init|nvidia-modeset: Loading' "$serial"; then
+			result=FAIL
+			details+=$'\n'"missing NVIDIA PCI check or RM started without a GPU"
+		fi
+		if ! grep -aqF 'GUEST TESTS DONE' "$serial"; then
+			result=FAIL
+			details+=$'\n'"the guest suite did not finish"
+		fi
+		if [[ ! -f $screen ]]; then
+			result=FAIL
+			details+=$'\n'"missing screenshot"
+		fi
+	fi
 	if [[ $result == PASS && -f $screen ]]; then
 		# A drawn desktop has hundreds of colours; a blank or hung screen a few.
 		colours=$(python3 -c 'import sys; from PIL import Image; print(len(Image.open(sys.argv[1]).getcolors(1 << 20) or []))' "$screen")
@@ -487,7 +547,7 @@ boot() {
 }
 
 case $TARGET in
-	x86_64) boots=(bios-cd uefi-usb uefi-nvme) ;;
+	x86_64) boots=(bios-cd bios-usb uefi-usb uefi-nvme) ;;
 	arm64|cubie|apple) boots=(uefi-usb) ;;
 	riscv64)
 		"$AIROS_CI/sdk/build-riscv64-host.sh" > /dev/null
@@ -528,3 +588,10 @@ printf -v summary_text '%s, ' "${summary[@]}"
 } > "$DIR/smoke.log"
 head -n 1 "$DIR/smoke.log"
 [[ $overall == PASS ]]
+if [[ -n $publish ]]; then
+	python3 "$AIROS_CI/images/installer_smoke.py" "$DIR"
+	# Only verified images become visible to nginx and the dashboard.
+	mv -T "$DIR" "$publish"
+	ln -sfn "${publish##*/}" "${publish%/*}/latest"
+	ls -1dt "${publish%/*}"/2* | tail -n +6 | xargs -r rm -rf
+fi

@@ -51,6 +51,9 @@ def validate(directory, target):
         raise ValueError('A successful smoke test is required')
     if target != 'rpi4' and f'SMOKE PASS: {target} {image.name}' not in smoke:
         raise ValueError('Smoke test is for a different target')
+    if target == 'x86_64':
+        from installer_smoke import require_installer_smoke
+        require_installer_smoke(directory)
     # The one Pi image starts the Pi 4 and the Pi 5: the smoke test checked
     # both boards' boot files, config.txt sections, drivers and firmware.
     if target == 'rpi4' and 'of the Pi 4 and Pi 5' not in smoke:
@@ -89,6 +92,9 @@ def main():
             'Wi-Fi/Bluetooth firmware of both the Raspberry Pi 4 and the Raspberry Pi 5, checked. '
             'This CI check does not boot a physical Pi.')
     boards = ' (one SD card image for the Raspberry Pi 4, 400, CM4, 5, 500 and CM5)' if args.target == 'rpi4' else ''
+    if args.target == 'x86_64':
+        test = ('Opened Installer in QEMU using BIOS from CD and USB, and UEFI from USB and NVMe. '
+                'Physical hardware may behave differently.')
     if args.target == 'apple':
         boards = (' (Macs with the Apple M1: Mac mini, MacBook Air, 13-inch MacBook Pro, iMac; a partition '
                   'image for a partition named airOS, and `airos-apple-loader.efi` for the EFI system '

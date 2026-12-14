@@ -299,7 +299,17 @@ with its SHA-256, the Haiku commit and the airos-ci commit that built it
 x86_64 and arm64 must reach the graphical session; for the Pi, the SD card
 layout is checked. Cubie validates the GPT, boot-chain sectors and ESP files,
 then boots the image through UEFI on QEMU’s ARM64 virt machine. These checks
-do not emulate the boards’ GPUs or qualify their physical hardware. x86_64 boots three times, with a legacy BIOS from a CD and with UEFI
+do not emulate the boards’ GPUs or qualify their physical hardware.
+
+On x86_64 the ISO stays outside the HTTP tree until all boots pass.
+Every boot must open the welcome prompt,
+follow the Install action through the README and get an answer from the
+Installer window. The guest stops before selecting a target disk. With user
+add-ons enabled, the NVIDIA probe must run and leave the resource manager
+unloaded on QEMU's standard VGA (haiku#344).
+
+x86_64 boots four times, with a legacy BIOS from a CD and from an EHCI USB
+stick on an Ivy Bridge CPU model (`serial-bios-usb.log`), and with UEFI
 (OVMF) from a USB stick and from an NVMe drive through the EFI system
 partition, as a PC does; the UEFI boots' logs and screenshots are
 `serial-uefi-usb.log`, `screen-uefi-usb.png`, `serial-uefi-nvme.log` and

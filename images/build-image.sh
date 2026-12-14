@@ -925,6 +925,15 @@ fi
 note "publish"
 build_stage "publish" "xz, checksums, manifest"
 dest=$AIROS_ARTIFACTS/images/$TARGET/$stamp
+public=$dest
+if [[ $TARGET == x86_64 ]]; then
+	# Keep the ISO and updater packages outside the HTTP tree until the
+	# BIOS and UEFI installer checks have all passed.
+	dest=$AIROS_DATA/pending-images/$TARGET/$stamp
+	[[ ! -e $public ]] || die "image already published: $public"
+	mkdir -p "${public%/*}" "${dest%/*}"
+	find "${dest%/*}" -mindepth 1 -maxdepth 1 -type d -name '2*' -mtime +1 -exec rm -rf {} +
+fi
 mkdir -p "$dest"
 size=$(stat -c %s "$BUILD/$IMAGE")
 # The x86_64 ISO exceeds GitHub's 2 GiB asset limit at preset 6. Preset 9
@@ -1020,10 +1029,16 @@ if [[ -n $release ]]; then
 		--tools "$BUILD/objects/linux/x86_64/release/tools" \
 		--haiku-source "$HAIKU_SOURCE" "${boot_files[@]}"
 fi
-ln -sfn "$stamp" "$AIROS_ARTIFACTS/images/$TARGET/latest"
-# Keep the last five images of each target.
-ls -1dt "$AIROS_ARTIFACTS/images/$TARGET"/2* | tail -n +6 | xargs -r rm -rf
+if [[ $TARGET == x86_64 ]]; then
+	ln -sfn "$stamp" "${dest%/*}/current"
+else
+	ln -sfn "$stamp" "$AIROS_ARTIFACTS/images/$TARGET/latest"
+	ls -1dt "$AIROS_ARTIFACTS/images/$TARGET"/2* | tail -n +6 | xargs -r rm -rf
+fi
 echo "image: $dest/$IMAGE.xz ($(du -h "$dest/$IMAGE.xz" | cut -f1); $((size / 1048576)) MiB uncompressed)"
-echo "IMAGE_DIR=$dest" >> "${GITHUB_OUTPUT:-/dev/null}"
-[[ -z $BUILD_ID ]] || python3 "$AIROS_CI/lib/status.py" end "$BUILD_ID" built "image_dir=$dest" \
+{
+	echo "IMAGE_DIR=$public"
+	echo "SMOKE_DIR=$dest"
+} >> "${GITHUB_OUTPUT:-/dev/null}"
+[[ -z $BUILD_ID ]] || python3 "$AIROS_CI/lib/status.py" end "$BUILD_ID" built "image_dir=$public" \
 	"haiku=$HAIKU_REVISION" "image=$IMAGE.xz" "stamp=$stamp" || true
