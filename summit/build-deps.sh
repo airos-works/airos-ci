@@ -330,7 +330,7 @@ r_fontconfig() {
 }
 r_harfbuzz() {
 	cm -DHB_HAVE_FREETYPE=ON -DHB_HAVE_ICU=ON -DHB_BUILD_UTILS=OFF -DHB_BUILD_SUBSET=OFF \
-		-DHB_HAVE_GLIB=OFF
+		-DHB_HAVE_GLIB=OFF -DHB_BUILD_RASTER=OFF -DHB_BUILD_VECTOR=OFF -DHB_BUILD_GPU=OFF
 }
 r_system() { # the image's own libraries (SYSLIBS): their pkg-config files; its
 	# OpenSSL 3 for tor (in $P/openssl3: the engine's is r_openssl4's), not

@@ -768,8 +768,8 @@
       "wave": 4,
       "create": "fork",
       "github": "harfbuzz/harfbuzz",
-      "base": "10.1.0",
-      "branch": "airos-10.1.0",
+      "base": "15.2.0",
+      "branch": "airos",
       "patches": [],
       "used_by": "Summit engine with GL compositing (Pi / ROCK 5 build-gl-deps.sh)"
     },

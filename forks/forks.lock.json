@@ -99,10 +99,10 @@
     "url": "https://github.com/airos-works/glu.git"
   },
   "harfbuzz": {
-    "base": "10.1.0",
-    "base_commit": "9ef44a2d67ac870c1f7f671f6dc98d08a2579865",
-    "branch": "airos-10.1.0",
-    "commit": "9ef44a2d67ac870c1f7f671f6dc98d08a2579865",
+    "base": "15.2.0",
+    "base_commit": "ed51d202cfd0c29372d3ee056eb0dc715688a410",
+    "branch": "airos",
+    "commit": "ed51d202cfd0c29372d3ee056eb0dc715688a410",
     "repo": "harfbuzz",
     "upstream": "https://github.com/harfbuzz/harfbuzz.git",
     "url": "https://github.com/airos-works/harfbuzz.git"
