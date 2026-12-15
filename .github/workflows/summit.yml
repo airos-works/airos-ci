@@ -76,7 +76,7 @@ on:
         type: string
         default: x86_64 arm64
       extension-handshake:
-        description: Require the Firefox content-script handshake in the x86_64 R1/beta6 VM before publishing
+        description: Require the extension handshake and privacy checks in the x86_64 R1/beta6 VM before publishing
         required: false
         type: boolean
         default: false
@@ -156,9 +156,9 @@ jobs:
             done < "$list"
           done
 
-      # Run outside the optional Haiku step. A broken shared extension
-      # implementation must stop both releases and the image package pool.
-      - name: Test the extension handshake in Summit
+      # Keep this separate from the optional Haiku build. A failed check
+      # stops both releases and the image package pool.
+      - name: Test the extension handshake and privacy defaults in Summit
         id: handshake
         if: inputs.extension-handshake
         timeout-minutes: 12
