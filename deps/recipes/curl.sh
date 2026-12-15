@@ -1,4 +1,4 @@
-# curl 8.23.0 with HTTP/3 (ngtcp2 and nghttp3 on OpenSSL 3.5's QUIC
+# curl 8.24.0 with HTTP/3 (ngtcp2 and nghttp3 on OpenSSL 3.5's QUIC
 # interface), HTTP/2 (nghttp2), OpenSSL and zlib, and the CA bundle of
 # HaikuPorts' ca_root_certificates package; the release (the Haiku
 # SOCK_NONBLOCK change of airos-works/curl airos-8.10.1 is no longer needed:
@@ -11,9 +11,9 @@
 # name with its provides and a later revision, so the x86_64 image takes it
 # (the tree's CI UserBuildConfig) and everything that requires curl or
 # libcurl gets it. Its headers go into DEPS for the app builds.
-VERSION=8.23.0
-SOURCE_URL=https://curl.se/download/curl-8.23.0.tar.xz
-SOURCE_SHA256=8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+VERSION=8.24.0
+SOURCE_URL=https://curl.se/download/curl-8.24.0.tar.xz
+SOURCE_SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 SUMMARY="libcurl URL transfer library"
 COPYRIGHT="1996-2026 Daniel Stenberg and curl contributors"
 LICENSE="MIT"

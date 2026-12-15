@@ -198,7 +198,7 @@ engine for stock Haiku carries every library it needs that the image lacks
   (`deps/build-qt-airos.sh`). Qt programs installed from HaikuDepot, such as
   Telegram, use it and are sharp at 125 to 175 percent.
 - curl with HTTP/3 on both architectures (`deps/recipes/curl.sh`: curl
-  8.23.0 with ngtcp2 1.25.0 and nghttp3 1.18.0 on OpenSSL 3.5's QUIC
+  8.24.0 with ngtcp2 1.25.0 and nghttp3 1.18.0 on OpenSSL 3.5's QUIC
   interface, as `airos_ngtcp2` and `airos_nghttp3`). On x86_64 it is packaged
   as `curl`, with HaikuPorts' curl's provides and what it links besides
   (libpsl, libssh2), and takes its place in the image (the tree's CI

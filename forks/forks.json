@@ -62,7 +62,7 @@
           "message": "cf-socket: no SOCK_NONBLOCK on Haiku"
         }
       ],
-      "used_by": "arm64: Summit engine, Amp, Natter, image libcurl with TLS"
+      "used_by": "Historical arm64 fork referenced by the Git build stamp. The image and engine use deps/recipes/curl.sh."
     },
     {
       "name": "nghttp2",
