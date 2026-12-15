@@ -636,8 +636,8 @@
       "wave": 4,
       "create": "fork",
       "github": "mm2/Little-CMS",
-      "base": "lcms2.16",
-      "branch": "airos-lcms2.16",
+      "base": "lcms2.20",
+      "branch": "airos",
       "patches": [],
       "used_by": "Summit engine dependency (arm64 build-deps.sh)",
       "repo": "Little-CMS"

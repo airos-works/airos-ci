@@ -117,10 +117,10 @@
     "url": "https://github.com/airos-works/icu.git"
   },
   "lcms2": {
-    "base": "lcms2.16",
-    "base_commit": "453bafeb85b4ef96498866b7a8eadcc74dff9223",
-    "branch": "airos-lcms2.16",
-    "commit": "453bafeb85b4ef96498866b7a8eadcc74dff9223",
+    "base": "lcms2.20",
+    "base_commit": "7717fce0d85447ef3b2df0cca2e99207c15eeecd",
+    "branch": "airos",
+    "commit": "7717fce0d85447ef3b2df0cca2e99207c15eeecd",
     "repo": "Little-CMS",
     "upstream": "https://github.com/mm2/Little-CMS.git",
     "url": "https://github.com/airos-works/Little-CMS.git"
