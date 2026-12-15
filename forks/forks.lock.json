@@ -27,10 +27,10 @@
     "url": "https://github.com/airos-works/curl.git"
   },
   "expat": {
-    "base": "R_2_6_4",
-    "base_commit": "2691aff4304a6d7e053199c205620136481b9dd1",
-    "branch": "airos-R_2_6_4",
-    "commit": "a2a4346ad11179c572b3fbead05558f11d3f6a65",
+    "base": "R_2_11_0",
+    "base_commit": "bbdb35e85b68284cb20ad8876c56e9b80175babb",
+    "branch": "airos",
+    "commit": "9a91ad65b55387c6dcb77cf7ae1b4a9c23816932",
     "repo": "libexpat",
     "upstream": "https://github.com/libexpat/libexpat.git",
     "url": "https://github.com/airos-works/libexpat.git"

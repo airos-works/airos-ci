@@ -732,12 +732,12 @@
       "wave": 4,
       "create": "fork",
       "github": "libexpat/libexpat",
-      "base": "R_2_6_4",
-      "branch": "airos-R_2_6_4",
+      "base": "R_2_11_0",
+      "branch": "airos",
       "patches": [
         {
-          "tarball": "https://github.com/libexpat/libexpat/releases/download/R_2_6_4/expat-2.6.4.tar.xz",
-          "sha256": "a695629dae047055b37d50a0ff4776d1d45d0a4c842cf4ccee158441f55ff7ee",
+          "tarball": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
+          "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa",
           "strip": 1,
           "into": "expat",
           "message": "Release tarball contents (with the generated build files the release ships)"
