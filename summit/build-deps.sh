@@ -564,6 +564,15 @@ r_ngtcp2() { # QUIC on OpenSSL 4's QUIC TLS interface (libngtcp2_crypto_ossl),
 r_libcurl() { # curl with HTTP/3 and Encrypted Client Hello on OpenSSL 4
 	tarball_source curl
 	cd _src
+	# R1/beta6 reports O_NONBLOCK for a socket created with SOCK_NONBLOCK
+	# but recv() can still block. Use curl's explicit nonblocking setup.
+	# Otherwise a TLS connection closing during a list update can keep
+	# Summit in curl_easy_cleanup at quit, including during PGO training.
+	if [[ $SDK_NAME == x86_64-r1beta6 ]]; then
+		grep -qx '#define CURL_USE_SOCK_NONBLOCK' lib/curl_setup.h \
+			|| die "check the stock Haiku nonblocking socket workaround for this curl"
+		sed -i '/^#define CURL_USE_SOCK_NONBLOCK$/d' lib/curl_setup.h
+	fi
 	# x86_64: nghttp2 and libpsl are the image's
 	LDFLAGS="$LDFLAGS${SYSLIBS:+ -Wl,-rpath-link,$SYSLIBS/lib}" \
 		ac --enable-websockets --enable-ech --enable-httpsrr --with-openssl="$P" --with-nghttp2 \
