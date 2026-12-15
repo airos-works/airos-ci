@@ -11,8 +11,8 @@
 #           path without Skia; neither changes an x86_64 build)
 #   config  Summit's GL + WebRTC engine (engine/arm64/rpi4-gl/init-cache-rtc.cmake)
 #           with Skia, GL compositing, WebGL and asynchronous scrolling, as
-#           the Raspberry Pi's engine is built (haiku: docs/rpi4/SUMMIT.md);
-#           x86_64 adds smooth scrolling, as Summit's x86 engine has it
+#           the Raspberry Pi's engine is built (haiku: docs/rpi4/SUMMIT.md),
+#           and smooth scrolling
 #   libs    summit/build-deps.sh's prefix and the backtrace() shim of
 #           engine/arm64/execinfo; FFmpeg's public headers at the version
 #           Summit pins (tools/prepare-ffmpeg-headers.py)
@@ -196,6 +196,11 @@ options+=(-U "OPENSSL_*" -U "CURL_*" -U "PC_CURL_*")
 # counters are named by object path relative to the build directory, so
 # they apply to this build; functions changed since the training are built
 # as without a profile. Kept in $AIROS_CACHE/summit-pgo by checksum.
+# Clear generation too when reusing a build directory for a release.
+options+=(-DSUMMIT_PROFILE_GENERATE=)
+pgo_dir=
+pgo_info=null
+note "Summit SDK $SDK_NAME: $HAIKU_REVISION ($HAIKU_SHA)"
 pgo=$(python3 - "$SUMMIT_DIR/engine/pgo.json" "$SDK_NAME" <<'PY'
 import json, os, sys
 path, sdk = sys.argv[1:3]
@@ -215,9 +220,12 @@ if [[ -n $pgo ]]; then
 		tar --zstd -xf "$pgo_dir.tar.zst" -C "$pgo_dir" && rm -f "$pgo_dir.tar.zst"
 		touch "$pgo_dir/.complete"
 	fi
-	note "PGO profile $(basename "$pgo_url") ($(find "$pgo_dir" -name '*.gcda' | wc -l) counter files)"
+	pgo_count=$(find "$pgo_dir" -type f -name '*.gcda' | wc -l)
+	note "PGO profile $(basename "$pgo_url"): sha256=$pgo_sha ($pgo_count counter files)"
+	pgo_info=$(printf '{"sha256": "%s", "counter_files": %d}' "$pgo_sha" "$pgo_count")
 	options+=(-DSUMMIT_PROFILE_USE="$pgo_dir")
 else
+	note "No PGO profile for $SDK_NAME"
 	options+=(-DSUMMIT_PROFILE_USE=)
 fi
 # WebGPU (Summit #158): Dawn from summit/build-deps.sh, for the engines whose
@@ -236,7 +244,7 @@ cmake -DSUMMIT_DEBUG_LINES=ON -DSUMMIT_FORTIFY_SOURCE="$SUMMIT_FORTIFY_SOURCE" -
 grep -E "^-- (Enabled|  ENABLE_WEB_RTC|  USE_SKIA|  ENABLE_WEBGL )" "$B/configure.log" | head -10 || true
 # How much of WebCore and JavaScriptCore the profile covers, by hot source
 # group (Summit #280): a profile from another engine revision or SDK shows here.
-[[ -z ${pgo_dir:-} ]] || python3 "$(dirname "$0")/pgo-coverage.py" "$B" "$pgo_dir" || true
+[[ -z $pgo_dir ]] || python3 "$(dirname "$0")/pgo-coverage.py" "$B" "$pgo_dir" || note "PGO coverage unavailable"
 
 note "build ($JOBS jobs)"
 # One big engine build at a time on the host: each takes about all of its
@@ -258,6 +266,8 @@ cat > "$B/engine.json" <<EOF
  "webkit": {"repository": "$url", "base": "$base", "patched_tree": "$(git -C "$SRC" rev-parse "$patched^{tree}")"},
  "summit": "$summit_commit",
  "haiku": "$HAIKU_REVISION",
+ "sdk": {"name": "$SDK_NAME", "haiku_sha": "$HAIKU_SHA"},
+ "pgo": $pgo_info,
  "target": "${AIROS_TARGET:-airos}",
  "arch": "$ARCH"
 }
