@@ -31,17 +31,9 @@ Version: 1.2.13
 Libs: -L\${libdir} -lz
 Cflags: -I\${includedir}
 PC
-	cat > "$pc/libpng.pc" <<PC
-prefix=$DEPS
-includedir=\${prefix}/develop/headers/libpng16
-libdir=\${prefix}/develop/lib
-Name: libpng
-Description: Loads and saves PNG files
-Version: 1.6.44
-Requires.private: zlib
-Libs: -L\${libdir} -lpng16
-Cflags: -I\${includedir}
-PC
+	sed -e "s|^prefix=.*|prefix=$DEPS|" -e "s|^exec_prefix=.*|exec_prefix=$DEPS|" \
+		-e 's|^includedir=.*|includedir=${prefix}/develop/headers/libpng16|' \
+		"$DEPS/develop/lib/pkgconfig/libpng16.pc" > "$pc/libpng.pc"
 	cat > _cross.ini <<CROSS
 [binaries]
 c = '${CROSS}gcc'

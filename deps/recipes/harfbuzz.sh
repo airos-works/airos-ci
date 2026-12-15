@@ -18,8 +18,8 @@ VERSION=14.2.0
 NO_PACKAGE=1
 SOURCE_URL=https://github.com/harfbuzz/harfbuzz/releases/download/$VERSION/harfbuzz-$VERSION.tar.xz
 SOURCE_SHA256=94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff
-# rebuilt when FreeType changes
-STAMP_EXTRA="freetype:$(fork_info freetype-system commit)"
+# rebuilt when FreeType or libpng changes
+STAMP_EXTRA="freetype:$(fork_info freetype-system commit) libpng:$(fork_info libpng commit)"
 fetch_source() {
 	fetch_tarball "$SOURCE_URL" "$SOURCE_SHA256"
 }
@@ -45,16 +45,9 @@ Version: $ftVersion
 Libs: -L\${libdir} -lfreetype
 Cflags: -I\${includedir}/freetype2
 PC
-	cat > "$pc/libpng.pc" <<PC
-prefix=$DEPS
-includedir=\${prefix}/develop/headers/libpng16
-libdir=\${prefix}/develop/lib
-Name: libpng
-Description: Loads and saves PNG files
-Version: 1.6.44
-Libs: -L\${libdir} -lpng16
-Cflags: -I\${includedir}
-PC
+	sed -e "s|^prefix=.*|prefix=$DEPS|" -e "s|^exec_prefix=.*|exec_prefix=$DEPS|" \
+		-e 's|^includedir=.*|includedir=${prefix}/develop/headers/libpng16|' \
+		"$DEPS/develop/lib/pkgconfig/libpng16.pc" > "$pc/libpng.pc"
 	cat > "$pc/zlib.pc" <<PC
 prefix=$sys
 includedir=\${prefix}/develop/headers

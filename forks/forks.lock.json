@@ -180,10 +180,10 @@
     "url": "https://github.com/airos-works/libjpeg-turbo.git"
   },
   "libpng": {
-    "base": "v1.6.44",
-    "base_commit": "f5e92d76973a7a53f517579bc95d61483bf108c0",
-    "branch": "airos-v1.6.44",
-    "commit": "f5e92d76973a7a53f517579bc95d61483bf108c0",
+    "base": "v1.6.59",
+    "base_commit": "cd952f49f95bb27154ae77dbb103032d95f6e580",
+    "branch": "airos",
+    "commit": "cd952f49f95bb27154ae77dbb103032d95f6e580",
     "repo": "libpng",
     "upstream": "https://github.com/pnggroup/libpng.git",
     "url": "https://github.com/airos-works/libpng.git"
