@@ -18,7 +18,8 @@
 # GH_TOKEN reads the releases; GITHUB_SHA is the commit just published.
 # WEBSITE_RELEASE names the rolling release that commit was published to
 # (default "latest", the air/OS packages; Summit's Android build passes
-# "latest-android").
+# "latest-android", its Linux build "latest-linux", its Windows build
+# "latest-windows").
 set -euo pipefail
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
@@ -31,6 +32,7 @@ release=${WEBSITE_RELEASE:-latest}
 case $release in
 	latest) label="Summit $short" ;;
 	latest-android) label="Summit for Android $short" ;;
+	latest-linux) label="Summit for Linux $short" ;;
 	*) label="Summit $short ($release)" ;;
 esac
 
