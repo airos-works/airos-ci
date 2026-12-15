@@ -46,7 +46,7 @@
           "message": "Configurations: haiku-aarch64 target"
         }
       ],
-      "used_by": "arm64: Summit engine, curl, Burrow (static), Natter"
+      "used_by": "Historical arm64 patch source and build stamp input for Git, OpenSSH, PostgreSQL and Python. The image uses deps/recipes/openssl.sh and the browser engine builds OpenSSL 4 separately."
     },
     {
       "name": "curl",
