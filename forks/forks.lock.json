@@ -63,10 +63,10 @@
     "url": "https://github.com/airos-works/fontconfig.git"
   },
   "freetype": {
-    "base": "VER-2-13-3",
-    "base_commit": "42608f77f20749dd6ddc9e0536788eaad70ea4b5",
-    "branch": "airos-VER-2-13-3",
-    "commit": "a3f8304754ce836eebb2923c6a73f97f5e55f053",
+    "base": "VER-2-15-0",
+    "base_commit": "37515cf56ba3349656049edbed89ffc6f6466f2d",
+    "branch": "airos",
+    "commit": "701f96edf161e809e1a175cfebb46ca1eea5cab3",
     "repo": "freetype",
     "upstream": "https://github.com/freetype/freetype.git",
     "url": "https://github.com/airos-works/freetype.git"

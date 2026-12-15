@@ -687,12 +687,12 @@
       "wave": 4,
       "create": "fork",
       "github": "freetype/freetype",
-      "base": "VER-2-13-3",
-      "branch": "airos-VER-2-13-3",
+      "base": "VER-2-15-0",
+      "branch": "airos",
       "patches": [
         {
-          "tarball": "https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz",
-          "sha256": "0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289",
+          "tarball": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz",
+          "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
           "strip": 1,
           "into": ".",
           "message": "Release tarball contents (with the generated build files the release ships)"
