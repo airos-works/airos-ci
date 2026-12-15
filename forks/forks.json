@@ -647,8 +647,8 @@
       "wave": 4,
       "create": "fork",
       "github": "google/brotli",
-      "base": "v1.1.0",
-      "branch": "airos-v1.1.0",
+      "base": "v1.2.1",
+      "branch": "airos",
       "patches": [],
       "used_by": "Summit engine dependency (arm64 build-deps.sh)"
     },
