@@ -1471,6 +1471,17 @@ PY
 	symbols_begin summit summit
 	install_binary "$BUILDDIR/Summit" "$BUILDDIR/Summit.rsrc" apps/Summit
 	install_file 644 "$SRC/resources/start.html" data/Summit/start.html
+	# Summit Sync uses the pinned air/OS rclone backends, with a private
+	# pipe interface and a separate encrypted session per profile.
+	if [[ -x $SRC/tools/sync/build-rclone.sh ]]; then
+		local cache=$AIROS_CACHE/rclone
+		SUMMIT_GO="${GO_HAIKU_TOOLCHAIN:-$AIROS_TOOLCHAIN/go-haiku}/bin/go" \
+			SUMMIT_RCLONE_CACHE="$cache/summit" GOMODCACHE="$cache/gopath/pkg/mod" \
+			GOCACHE="$cache/go-build" GOMAXPROCS="$JOBS" \
+			"$SRC/tools/sync/build-rclone.sh" haiku "$ARCH" "$BUILDDIR/summit-rclone"
+		install_file 755 "$BUILDDIR/summit-rclone" data/Summit/summit-rclone
+		install_file 644 "$BUILDDIR/summit-rclone.notices.txt" documentation/packages/summit/summit-rclone-notices.txt
+	fi
 	if [[ $SDK_NAME == x86_64 && -f $SRC/resources/i915-egl.json ]]; then
 		install_file 644 "$SRC/resources/i915-egl.json" data/Summit/i915-egl.json
 	fi
