@@ -180,8 +180,8 @@ if stale_cache; then
 	rm -f "$B/CMakeCache.txt"
 fi
 options=(-DUSE_HAIKU_GL_COMPOSITING=ON -DUSE_SKIA=ON -DENABLE_WEBGL=ON -DENABLE_ASYNC_SCROLLING=ON
+	-DENABLE_SMOOTH_SCROLLING=ON
 	-DHaikuFFmpeg_INCLUDE_DIR="$ffmpeg/include")
-[[ $ARCH != x86_64 ]] || options+=(-DENABLE_SMOOTH_SCROLLING=ON)
 # WebTransport (Summit #176): ngtcp2 and nghttp3 of Summit's prefix, on its
 # OpenSSL 4, which its curl uses too (summit/build-deps.sh r_ngtcp2), on
 # every target.
