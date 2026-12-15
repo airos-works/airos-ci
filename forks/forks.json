@@ -69,8 +69,8 @@
       "wave": 1,
       "create": "fork",
       "github": "nghttp2/nghttp2",
-      "base": "v1.64.0",
-      "branch": "airos-1.64.0",
+      "base": "v1.71.0",
+      "branch": "airos",
       "patches": [],
       "used_by": "arm64: curl (HTTP/2)"
     },

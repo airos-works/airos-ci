@@ -333,10 +333,10 @@
     "url": "https://github.com/airos-works/nano.git"
   },
   "nghttp2": {
-    "base": "v1.64.0",
-    "base_commit": "526ff38e0249acbcc4d0e8958c12cdeae9960cfe",
-    "branch": "airos-1.64.0",
-    "commit": "526ff38e0249acbcc4d0e8958c12cdeae9960cfe",
+    "base": "v1.71.0",
+    "base_commit": "80dcb8140af050fac91a7e6af4fc6dd013404bd1",
+    "branch": "airos",
+    "commit": "80dcb8140af050fac91a7e6af4fc6dd013404bd1",
     "repo": "nghttp2",
     "upstream": "https://github.com/nghttp2/nghttp2.git",
     "url": "https://github.com/airos-works/nghttp2.git"
