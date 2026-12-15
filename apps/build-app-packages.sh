@@ -1412,7 +1412,7 @@ PY
 	# is stripped). The stack protector and FORTIFY: summit/hardening.sh.
 	local flags=(-std=c++23 -O2 -g1 $SUMMIT_HARDEN_CFLAGS -Wall -Wextra -Wno-multichar -DBUILDING_HAIKU__=1
 		-I"$work/engine/include" -DSUMMIT_MODERN_WEBKIT=1 -I"$SRC/src" -I"$SRC/vendor"
-		-I"$private/netservices" -I"$private" -I"$tls/include" -I"$FARM/include"
+		-I"$private/netservices" -I"$private" -I"$private/app" -I"$tls/include" -I"$FARM/include"
 		-I"$FARM/include/scintilla" -I"$FARM/include/lexilla")
 	# The browser uses the shared SDK directly. Use the same menu headers
 	# as WebKit (summit/lib.sh), and the beta6 constructor for the SDK's
