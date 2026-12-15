@@ -2,9 +2,9 @@
 """pgo-coverage.py BUILD_DIR PROFILE_DIR: how much of the engine a PGO profile covers.
 
 GCC names each counter file after its object's path relative to the build
-directory ('/' -> '#', '.o' dropped), so an object compiled without a counter
-file was not run during training (or did not exist then) and is optimized as
-without a profile. This prints, for WebCore and JavaScriptCore and for their
+directory ('/' -> '#', '.o' dropped). File coverage is an upper bound. GCC
+may discard individual functions with changed control flow. This prints,
+for WebCore and JavaScriptCore and for their
 hot source groups (DOM, style, layout, rendering, bindings, the JIT tiers,
 runtime, heap), how many objects have counters, and lists uncovered objects of
 those groups so a stale or partial profile shows in the build log (Summit #280).
@@ -15,32 +15,41 @@ import re
 import sys
 
 HOT = {
-    'WebCore': ['dom', 'css', 'style', 'layout', 'rendering', 'html', 'bindings', 'page', 'svg', 'platform'],
-    'JavaScriptCore': ['runtime', 'bytecode', 'bytecompiler', 'interpreter', 'llint', 'jit', 'dfg', 'ftl', 'b3', 'heap', 'parser', 'yarr'],
+    'WebCore': ['dom', 'css', 'style', 'layout', 'rendering', 'html', 'bindings', 'Modules', 'loader', 'page', 'svg', 'platform'],
+    'JavaScriptCore': ['runtime', 'bytecode', 'bytecompiler', 'interpreter', 'llint', 'jit', 'dfg', 'ftl', 'b3', 'heap', 'parser', 'wasm', 'yarr'],
 }
 
 
 def objects(build_dir):
-    pattern = re.compile(r'^build (Source/(WebCore|JavaScriptCore)/CMakeFiles/[^ :]+\.o)[ :]')
+    pattern = re.compile(r'^build (Source/(WebCore|JavaScriptCore)/CMakeFiles/([^/]+)\.dir/[^ :]+\.o)[ :]')
     with open(os.path.join(build_dir, 'build.ninja'), errors='replace') as ninja:
         for line in ninja:
             match = pattern.match(line)
-            if match:
+            # LLIntSettingsExtractor and LLIntOffsetsExtractor run on the
+            # build host. LowLevelInterpreterLib ships in JavaScriptCore.
+            if match and match.group(3) in (match.group(2), 'LowLevelInterpreterLib'):
                 yield match.group(2), match.group(1)
 
 
 def group(path):
     name = os.path.basename(path)
-    unified = re.match(r'UnifiedSource-([A-Za-z0-9_]+?)-\d+\.cpp\.o$', name)
+    unified = re.match(r'UnifiedSource-([A-Za-z0-9_]+?)-\d+(?:-c\.c|\.cpp)\.o$', name)
     if unified:
+        if unified.group(1) == 'JSBindings':
+            return 'bindings'
         return unified.group(1)
+    # WebCore also compiles generated bindings such as JSDOMWindow+*.cpp
+    # individually. JavaScriptCore's JSCBuiltins.cpp is a different group.
+    if path.startswith('Source/WebCore/') and '/DerivedSources/JS' in path:
+        return 'bindings'
     parts = path.split('/')
     return parts[4] if len(parts) > 5 else 'other'
 
 
 def main():
     build_dir, profile_dir = sys.argv[1:3]
-    counters = set(os.listdir(profile_dir))
+    counters = {entry.name for entry in os.scandir(profile_dir)
+                if entry.name.endswith('.gcda') and entry.is_file() and entry.stat().st_size}
     totals = collections.Counter()
     covered = collections.Counter()
     missing = collections.defaultdict(list)
