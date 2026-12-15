@@ -648,8 +648,9 @@ for name in "${ORDER[@]}"; do
 	fi
 	note "$name"
 	src=$W/src/$name
-	if [[ $name == dawn ]]; then
-		# Dawn's dependencies come from its DEPS (r_dawn), not its submodules
+	if [[ $name == dawn || $name == libjxl ]]; then
+		# Dawn uses DEPS. libjxl uses the separately pinned libraries
+		# above, with its tools and tests disabled.
 		FORK_SUBMODULES=0 fork_checkout "$name" "$src"
 	elif [[ $name != zlib && $name != system && $name != openssl && $name != cacert && $name != compat \
 			&& $name != openssl4 && $name != nghttp3 && $name != ngtcp2 && $name != libcurl ]]; then

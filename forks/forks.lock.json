@@ -576,10 +576,10 @@
     "url": "https://github.com/airos-works/highway.git"
   },
   "libjxl": {
-    "base": "v0.12.0",
-    "base_commit": "a7a9c787341cf703dede03c2009fa460cae5e5df",
-    "branch": "airos-v0.12.0",
-    "commit": "a7a9c787341cf703dede03c2009fa460cae5e5df",
+    "base": "v0.13.0",
+    "base_commit": "5a7da83447212fe4900fc29ce97430b881caa67e",
+    "branch": "airos",
+    "commit": "5a7da83447212fe4900fc29ce97430b881caa67e",
     "repo": "libjxl",
     "upstream": "https://github.com/libjxl/libjxl.git",
     "url": "https://github.com/airos-works/libjxl.git"

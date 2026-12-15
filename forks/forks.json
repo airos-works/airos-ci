@@ -818,8 +818,8 @@
       "wave": 4,
       "create": "fork",
       "github": "libjxl/libjxl",
-      "base": "v0.12.0",
-      "branch": "airos-v0.12.0",
+      "base": "v0.13.0",
+      "branch": "airos",
       "patches": [],
       "used_by": "Summit engine dependency (build-deps.sh): JPEG XL images (USE_JPEGXL), decoding with highway, Brotli and Little-CMS"
     },
