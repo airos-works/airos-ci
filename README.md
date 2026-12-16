@@ -136,10 +136,11 @@ engine for stock Haiku carries every library it needs that the image lacks
   way (`build_github_desktop`), with the system's git.
 - **pgAdmin 4** (airos-works/aurora `ports/pgadmin4`, built with Aurora in
   its CI job), on Aurora with a Python 3.12 environment of its own whose
-  native modules are cross-built on Linux (`build_pgadmin4`). x86_64 images
-  take HaikuPorts' python3.12 and PostgreSQL client through its requires;
-  arm64 images carry `libffi`, `python3.12` and `postgresql18` (the client)
-  from `deps/recipes/`.
+  native modules are cross-built on Linux (`build_pgadmin4`). arm64 images
+  carry it with `libffi`, `python3.12` and `postgresql18` (the client) from
+  `deps/recipes/`. x86_64 images leave it out (it stays in the pool): its
+  183 MB package took the ISO's `.xz` past GitHub's 2 GiB limit per release
+  file.
 - **Signal Desktop** (airos-works/Signal-Desktop, branch `airos`), on Aurora
   (`build_signal_desktop`): its JavaScript is built with rolldown on Linux,
   once per commit, and its native modules, libsignal (Rust with BoringSSL)

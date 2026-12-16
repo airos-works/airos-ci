@@ -115,10 +115,11 @@ IMAGE_APPS+=(aurora)
 # x86_64 they require HaikuPorts' ripgrep and git, which come in with the
 # requires below; arm64 images get git from deps/recipes/git.sh, below).
 IMAGE_APPS+=(airtop code_oss github_desktop)
-# pgAdmin 4 on Aurora, with its own Python environment: on x86_64 it requires
-# HaikuPorts' python3.12 and PostgreSQL client (the requires below), arm64
-# images get them from deps/recipes (below).
-IMAGE_APPS+=(pgadmin4)
+# pgAdmin 4 on Aurora, with its own Python environment: arm64 images get
+# Python 3.12 and the PostgreSQL client from deps/recipes (below). Not on
+# x86_64: its 183 MB package took the ISO's .xz past GitHub's 2 GiB limit
+# per release file (the owner's choice, 2026-12-17). It stays in the pool.
+[[ $TARGET == x86_64 ]] || IMAGE_APPS+=(pgadmin4)
 # Signal Desktop on Aurora, in the Deskbar's Applications folder (its
 # package's own link): libsignal and SQLCipher are in its package; calls are
 # not available (RingRTC is WebRTC).
