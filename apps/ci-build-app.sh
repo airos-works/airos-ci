@@ -16,6 +16,7 @@
 #             code_oss github_desktop pgadmin4 (from the aurora repository),
 #             signal_desktop (REPO_DIR signal),
 #             telegram (x86_64; REPO_DIR tdesktop),
+#             moonlight (x86_64; REPO_DIR moonlight-qt),
 #             airdroid (x86_64; REPO_DIR airDroid),
 #             photos,
 #             docker compose docker_desktop (the Docker stack: docker also

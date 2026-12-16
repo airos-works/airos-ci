@@ -13,6 +13,7 @@
 #               summit_webkitlegacy proton_bridge airos_mail proton_vpn code_oss
 #               github_desktop pgadmin4 signal_desktop
 #               telegram (Telegram Desktop, x86_64; its own CI job)
+#               moonlight (Moonlight game streaming, x86_64; its own CI job)
 #               bambustudio (Bambu Studio; its own CI job)
 #               airdroid (airDroid, Android apps in a VM; x86_64; its own CI job)
 #               photos (Photos, the photo library; its own CI job)
@@ -26,7 +27,7 @@
 #               airTime AirTop airpins airimager aircal snap wordcraft gridcraft deckcraft pdfcraft
 #               figcraft photocraft lightcraft vectorcraft effectcraft filmcraft aurora mail
 #               proton-bridge proton-vpn-airos-app
-#               vscode desktop signal docker compose docker-desktop tdesktop bambustudio
+#               vscode desktop signal docker compose docker-desktop tdesktop moonlight-qt bambustudio
 #               airDroid photos
 #               (CI jobs link their checkout there),
 #               and craft-fonts (storytold/craft-fonts), which FigCraft, PhotoCraft, LightCraft,
@@ -3106,6 +3107,40 @@ build_telegram() {
 	finish_package telegram_airos apps/Telegram "add-ons/Telegram/Telegram Deskbar item"
 }
 
+# --- Moonlight ----------------------------------------------------------------
+# Moonlight game streaming for air/OS (airos-works/moonlight-qt, branch airos).
+# The fork's airos/build.sh cross-builds it: a sysroot of the SDK and
+# HaikuPorts' packages (Qt 6, SDL 2, OpenSSL, Opus, dav1d), a static FFmpeg
+# with VA-API (airos-works/ffmpeg) against the GPU userland's libva, and
+# Moonlight's own libSDL2 (airos-works/SDL airos-2.32: one display per
+# monitor, full screen on one monitor, device pixels on scaled desktops). The
+# program carries its RPATH and resources; lib/ holds that libSDL2, lib/va a
+# fallback libva. x86_64 only: HaikuPorts has no arm64 packages to build it
+# against.
+build_moonlight() {
+	note Moonlight
+	[[ $ARCH == x86_64 ]] || { echo "Moonlight: x86_64 only, skipped for $ARCH"; return 0; }
+	local repo=$APPS/moonlight-qt work=${MOONLIGHT_WORK:-$APPBUILD/moonlight}
+	[[ -n ${MOONLIGHT_WORK:-} || ! -d /data3/airos ]] || work=/data3/airos/work/moonlight-$SDK_NAME
+	mkdir -p "$work"
+	[[ -x $repo/airos/build.sh ]] || die "no Moonlight repository at $repo"
+	SRC=$repo BUILDDIR=$work/build-$ARCH STAGE=$work/stage
+	MOONLIGHT_WORK=$work MOONLIGHT_BUILD=$BUILDDIR JOBS=$JOBS AIROS_CI=$AIROS_CI \
+		"$repo/airos/build.sh" "$ARCH"
+	stage_begin
+	# strip drops the resources: install_binary puts them back
+	"$STRIP" -o "$BUILDDIR/Moonlight.stripped" "$BUILDDIR/app/moonlight"
+	install_binary "$BUILDDIR/Moonlight.stripped" "$BUILDDIR/moonlight.rsrc" apps/Moonlight/Moonlight
+	install_binary "$BUILDDIR/lib/libSDL2-2.0.so.0" - apps/Moonlight/lib/libSDL2-2.0.so.0
+	install_binary "$BUILDDIR/lib/va/libva.so.2" - apps/Moonlight/lib/va/libva.so.2
+	install_binary "$BUILDDIR/lib/va/libva-drm.so.2" - apps/Moonlight/lib/va/libva-drm.so.2
+	install_file 644 "$repo/LICENSE" data/licenses/moonlight_airos
+	deskbar_link apps/Moonlight/Moonlight Moonlight
+	retarget_package_info "$repo/airos/resources/moonlight_airos.PackageInfo" "$STAGE/.PackageInfo"
+	add_attributes "$BUILDDIR/moonlight.rsrc" apps/Moonlight/Moonlight
+	finish_package moonlight_airos apps/Moonlight/Moonlight
+}
+
 # --- Bambu Studio -------------------------------------------------------------
 # The slicer (airos-works/BambuStudio, branch airos), built by the repository's
 # own tools/haiku scripts: the static dependency set (build-deps.sh: Boost, TBB,
@@ -3249,14 +3284,14 @@ main() {
 			airimager aircal snap wordcraft gridcraft deckcraft pdfcraft figcraft photocraft lightcraft vectorcraft \
 			effectcraft filmcraft aurora summit_webkit \
 			summit summit_webkitlegacy proton_bridge airos_mail proton_vpn code_oss github_desktop \
-			pgadmin4 signal_desktop docker compose docker_desktop telegram bambustudio airdroid \
+			pgadmin4 signal_desktop docker compose docker_desktop telegram moonlight bambustudio airdroid \
 			photos; do
 		# Only when asked for: Air Pins, Code - OSS, GitHub Desktop, pgAdmin 4 and Signal (their
 		# own CI jobs, after Aurora), Summit (its engine is a pipeline of its own), Mail
 		# (pinned for the images: apps/mail.lock.json; in the pool
 		# its airos_ name would also be copied into images as a library) and the
 		# Docker stack (their own CI jobs; build_docker also checks out forks)
-		[[ $app =~ ^(airpins|summit_webkit|summit|summit_webkitlegacy|airos_mail|code_oss|github_desktop|pgadmin4|signal_desktop|docker|compose|docker_desktop|telegram|bambustudio|airdroid|photos)$ && ${#SELECTED[@]} -eq 0 ]] \
+		[[ $app =~ ^(airpins|summit_webkit|summit|summit_webkitlegacy|airos_mail|code_oss|github_desktop|pgadmin4|signal_desktop|docker|compose|docker_desktop|telegram|moonlight|bambustudio|airdroid|photos)$ && ${#SELECTED[@]} -eq 0 ]] \
 			&& continue
 		wanted "$app" && "build_$app"
 	done
