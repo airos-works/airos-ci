@@ -30,7 +30,7 @@
     "base": "R_2_11_0",
     "base_commit": "bbdb35e85b68284cb20ad8876c56e9b80175babb",
     "branch": "airos",
-    "commit": "9a91ad65b55387c6dcb77cf7ae1b4a9c23816932",
+    "commit": "9f21692d80373f6e4318d738cf7d6570594cab47",
     "repo": "libexpat",
     "upstream": "https://github.com/libexpat/libexpat.git",
     "url": "https://github.com/airos-works/libexpat.git"
