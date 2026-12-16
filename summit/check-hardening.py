@@ -30,7 +30,7 @@ import sys
 # Summit's own binaries: these must also have the stack protector, and the
 # large ones FORTIFY's checked calls (in a small one the compiler may prove
 # every call safe and make none).
-OWN = ["libWebKit.so*", "libJavaScriptCore.so*", "WebProcess", "NetworkProcess", "WebKitWebDriver",
+OWN = ["libWebKit.so*", "libJavaScriptCore.so*", "WebProcess", "NetworkProcess", "GPUProcess", "WebKitWebDriver",
        "Summit", "libWebKitLegacy.so*"]
 FORTIFIED = ["libWebKit.so*", "Summit"]
 READELF = os.environ.get("READELF", "readelf")

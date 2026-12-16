@@ -258,7 +258,11 @@ if ! "${lock[@]}" nice -n 10 ninja -C "$B" -j"$JOBS" > "$B/build.log" 2>&1; then
 	die "WebKit build failed (log: $B/build.log)"
 fi
 echo "built in $(( (SECONDS - start) / 60 )) min: $(grep -c '^\[' "$B/build.log" || true) steps"
-for file in lib/libWebKit.so.1 bin/WebProcess bin/NetworkProcess; do
+required=(lib/libWebKit.so.1 bin/WebProcess bin/NetworkProcess)
+if grep -q '^ENABLE_GPU_PROCESS:BOOL=ON$' "$B/CMakeCache.txt"; then
+	required+=(bin/GPUProcess)
+fi
+for file in "${required[@]}"; do
 	[[ -e $B/$file ]] || die "the engine build has no $file"
 done
 cat > "$B/engine.json" <<EOF

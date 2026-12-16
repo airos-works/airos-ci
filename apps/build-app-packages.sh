@@ -974,8 +974,8 @@ INFO"' _ "$work/PackageInfo.template" > "$work/Natter.PackageInfo"
 # Built by the Summit pipeline (summit/build-summit.sh) from a Summit checkout
 # in APPS/summit and the engine summit/build-engine.sh built from it, so the
 # browser and the engine always match:
-#   summit_webkit  the engine in /boot/system/lib/summit-webkit (WebProcess and
-#                  NetworkProcess, lib/ with libWebKit, JavaScriptCore and the
+#   summit_webkit  the engine in /boot/system/lib/summit-webkit (WebProcess,
+#                  NetworkProcess, optional GPUProcess, lib/ with libWebKit, JavaScriptCore and the
 #                  libraries of summit/build-deps.sh), the public headers in
 #                  develop/headers/summit-webkit
 #   summit         the browser, the system's default web browser
@@ -1093,9 +1093,21 @@ engine_api_headers() {
 		"$SUMMIT_WEBKIT_SRC/Shared/API/c/haiku/WKBaseHaiku.h"
 }
 
+# Use the build configuration. A cached build directory may still contain
+# an executable from an earlier configuration of the engine.
+summit_processes() {
+	printf '%s\n' WebProcess NetworkProcess
+	if grep -qs '^ENABLE_GPU_PROCESS:BOOL=ON$' "$SUMMIT_ENGINE_BUILD/CMakeCache.txt"; then
+		printf '%s\n' GPUProcess
+	fi
+}
+
 summit_engine_built() {
-	[[ -e $SUMMIT_ENGINE_BUILD/lib/libWebKit.so.1 && -x $SUMMIT_ENGINE_BUILD/bin/WebProcess \
-		&& -x $SUMMIT_ENGINE_BUILD/bin/NetworkProcess ]]
+	local process
+	[[ -e $SUMMIT_ENGINE_BUILD/lib/libWebKit.so.1 ]] || return 1
+	for process in $(summit_processes); do
+		[[ -x $SUMMIT_ENGINE_BUILD/bin/$process ]] || return 1
+	done
 }
 
 build_summit_webkit() {
@@ -1115,7 +1127,9 @@ build_summit_webkit() {
 	local process_rpath='$ORIGIN/lib'
 	[[ ! -d $SUMMIT_MESA/lib ]] || process_rpath='$ORIGIN/lib:$ORIGIN/mesa/lib'
 	[[ -z $SUMMIT_COMPAT_RPATH ]] || process_rpath+=':/boot/system/lib:$ORIGIN/lib/compat'
-	for name in WebProcess NetworkProcess; do
+	local processes=()
+	for name in $(summit_processes); do
+		processes+=("$engine/$name")
 		cp "$SUMMIT_ENGINE_BUILD/bin/$name" "$STAGE/$engine/$name"
 		chmod 755 "$STAGE/$engine/$name"
 		keep_symbols "$STAGE/$engine/$name" "$engine/$name"
@@ -1143,7 +1157,7 @@ build_summit_webkit() {
 	# Every library the processes need that Haiku and the GL stack do not
 	# have, transitively, under its soname: libWebKit, JavaScriptCore, ICU 78
 	# and the third-party libraries of the engine.
-	local pending=("$engine/WebProcess" "$engine/NetworkProcess") item needed source
+	local pending=("${processes[@]}") item needed source
 	# Speech recognition (Summit #159, docs/speech-recognition.md): the engine
 	# does not link the Neural Kit; it opens libsummitspeech.so, which does,
 	# from beside libWebKit when a page asks for webkitSpeechRecognition. The
@@ -1270,7 +1284,7 @@ build_summit_webkit() {
 		system_requires=$(python3 "$AIROS_CI/apps/release-requires.py" "$TOOLS/package/package" \
 			"$SUMMIT_SYSLIBS_PACKAGES" --skip "$STAGE/$engine/lib" --skip "$STAGE/$engine/mesa/lib" \
 			--skip "$STAGE/$engine/lib/compat" \
-			"$STAGE/$engine/WebProcess" "$STAGE/$engine/NetworkProcess" \
+			"${processes[@]/#/$STAGE/}" \
 			$(find "$STAGE/$engine/lib" "$STAGE/$engine/mesa/lib" -name '*.so*' -type f 2>/dev/null) \
 			| sed 's/^/\t/')
 	fi
@@ -1344,7 +1358,7 @@ INFO
 	else
 		note "summit_webkit: this Summit commit builds its engine without the hardening (summit#458); not checked"
 	fi
-	finish_package summit_webkit "$engine/WebProcess" "$engine/NetworkProcess"
+	finish_package summit_webkit "${processes[@]}"
 }
 
 # object_is_current <object>: the object is newer than its source and every
