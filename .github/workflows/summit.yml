@@ -43,7 +43,7 @@
 #     workflow_dispatch:
 #   jobs:
 #     airos:
-#       uses: airos-works/airos-ci/.github/workflows/summit.yml@main
+#       uses: airos-works/airos-ci/.github/workflows/summit.yml@<full commit SHA>
 #       permissions:
 #         contents: write
 #       with:
@@ -81,10 +81,10 @@ on:
         type: boolean
         default: false
       airos-ci-ref:
-        description: airos-ci revision with the build scripts
+        description: full airos-ci commit for the scripts (defaults to the reusable workflow commit)
         required: false
         type: string
-        default: main
+        default: ''
       website:
         description: OWNER/REPO of the website whose download page lists the releases (empty for none)
         required: false
@@ -103,6 +103,11 @@ concurrency:
   group: airos-summit-${{ github.repository }}
   cancel-in-progress: false
 
+env:
+  ARCHITECTURES: ${{ inputs.architectures }}
+  HAIKU_RELEASES: ${{ inputs.haiku-releases }}
+  HAIKU_ARCHITECTURES: ${{ inputs.haiku-architectures }}
+
 jobs:
   build:
     runs-on: [self-hosted, airos-summit]
@@ -112,23 +117,32 @@ jobs:
       handshake: ${{ steps.handshake.outcome }}
     steps:
       - name: Check out ${{ github.repository }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Fetch airos-ci
+      # job.workflow_sha belongs to this reusable workflow. github.sha
+      # belongs to Summit. Keep the scripts outside the caller's checkout.
+      - &scripts
+        name: Fetch airos-ci
+        env:
+          REVISION: ${{ inputs.airos-ci-ref || job.workflow_sha }}
         run: |
-          rm -rf "$RUNNER_TEMP/airos-ci"
-          git clone -q --depth 1 --branch "${{ inputs.airos-ci-ref }}" \
-            https://github.com/airos-works/airos-ci.git "$RUNNER_TEMP/airos-ci"
-          git -C "$RUNNER_TEMP/airos-ci" log --oneline -1
+          [[ $REVISION =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected an airos-ci commit SHA' >&2; exit 1; }
+          ci=$(mktemp -d "$RUNNER_TEMP/airos-ci.XXXXXX")
+          git init -q "$ci"
+          git -C "$ci" fetch -q --depth 1 https://github.com/airos-works/airos-ci.git "$REVISION"
+          git -C "$ci" checkout -q --detach "$REVISION"
+          git -C "$ci" log --oneline -1
+          echo "AIROS_CI=$ci" >> "$GITHUB_ENV"
 
       - name: Build
         env:
           OUT_LIST: ${{ runner.temp }}/packages.txt
         run: |
           rm -f "$OUT_LIST"
-          for arch in ${{ inputs.architectures }}; do
+          read -r -a arches <<< "$ARCHITECTURES"
+          for arch in "${arches[@]}"; do
             echo "::group::$arch"
-            "$RUNNER_TEMP/airos-ci/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
+            "$AIROS_CI/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
             echo "::endgroup::"
           done
           echo "## Packages" >> "$GITHUB_STEP_SUMMARY"
@@ -142,13 +156,15 @@ jobs:
         continue-on-error: true
         run: |
           echo "## Packages for stock Haiku" >> "$GITHUB_STEP_SUMMARY"
-          for release in ${{ inputs.haiku-releases }}; do
+          read -r -a releases <<< "$HAIKU_RELEASES"
+          read -r -a arches <<< "$HAIKU_ARCHITECTURES"
+          for release in "${releases[@]}"; do
             list=$RUNNER_TEMP/packages-$release.txt
             rm -f "$list"
-            for arch in ${{ inputs.haiku-architectures }}; do
+            for arch in "${arches[@]}"; do
               echo "::group::$arch for Haiku $release"
               AIROS_TARGET=$release OUT_LIST=$list \
-                "$RUNNER_TEMP/airos-ci/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
+                "$AIROS_CI/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
               echo "::endgroup::"
             done
             while read -r package; do
@@ -167,7 +183,7 @@ jobs:
             /data1/airos/summit-pgo/vm "$RUNNER_TEMP/packages-r1beta6.txt"
 
       - name: Keep the packages with the run
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: summit-packages
           path: ${{ runner.temp }}/out-*/*.hpkg
@@ -189,8 +205,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MINISIGN_KEY: /data2/signing/summit-release.key
         run: |
-          mapfile -t packages < "${{ runner.temp }}/packages.txt"
-          "$RUNNER_TEMP/airos-ci/apps/publish.sh" "${packages[@]}"
+          mapfile -t packages < "$RUNNER_TEMP/packages.txt"
+          "$AIROS_CI/apps/publish.sh" "${packages[@]}"
 
       - name: Publish the stock Haiku builds
         if: steps.haiku.outcome == 'success' && steps.published.outputs.skip != '1' && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch)
@@ -198,9 +214,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MINISIGN_KEY: /data2/signing/summit-release.key
         run: |
-          for release in ${{ inputs.haiku-releases }}; do
-            mapfile -t packages < "${{ runner.temp }}/packages-$release.txt"
-            AIROS_TARGET=$release "$RUNNER_TEMP/airos-ci/apps/publish.sh" "${packages[@]}"
+          read -r -a releases <<< "$HAIKU_RELEASES"
+          for release in "${releases[@]}"; do
+            mapfile -t packages < "$RUNNER_TEMP/packages-$release.txt"
+            AIROS_TARGET=$release "$AIROS_CI/apps/publish.sh" "${packages[@]}"
           done
 
       # The release was recreated, so the site's links to the build before are
@@ -210,16 +227,17 @@ jobs:
         if: ${{ !cancelled() && inputs.website != '' && steps.publish.outcome != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          WEBSITE: ${{ inputs.website }}
           WEBSITE_DEPLOY_KEY: ${{ secrets.website-deploy-key }}
         run: |
-          "$RUNNER_TEMP/airos-ci/summit/update-website.sh" "${{ inputs.website }}"
+          "$AIROS_CI/summit/update-website.sh" "$WEBSITE"
 
       # The stock Haiku build may fail without holding up the air/OS release
       # (continue-on-error above), but the run must not look green then.
       - name: Report a failed stock Haiku build
         if: steps.haiku.outcome == 'failure'
         run: |
-          echo "::error title=Stock Haiku build failed::The air/OS packages were built and published; the build for Haiku ${{ inputs.haiku-releases }} (${{ inputs.haiku-architectures }}) failed, and no Haiku packages were published (see 'Build for stock Haiku')."
+          echo "::error title=Stock Haiku build failed::The air/OS packages were built and published; the build for Haiku $HAIKU_RELEASES ($HAIKU_ARCHITECTURES) failed, and no Haiku packages were published (see 'Build for stock Haiku')."
           exit 1
 
   # The main build server takes what its image and application builds read.
@@ -232,28 +250,26 @@ jobs:
     runs-on: [self-hosted, airos-build]
     timeout-minutes: 60
     steps:
-      - name: Fetch airos-ci
-        run: |
-          rm -rf "$RUNNER_TEMP/airos-ci"
-          git clone -q --depth 1 --branch "${{ inputs.airos-ci-ref }}" \
-            https://github.com/airos-works/airos-ci.git "$RUNNER_TEMP/airos-ci"
-          git -C "$RUNNER_TEMP/airos-ci" log --oneline -1
+      - *scripts
 
       - name: Take the packages into the pool
         run: |
-          for arch in ${{ inputs.architectures }}; do
+          read -r -a arches <<< "$ARCHITECTURES"
+          for arch in "${arches[@]}"; do
             echo "::group::$arch"
-            "$RUNNER_TEMP/airos-ci/summit/take-packages.sh" "$arch"
+            "$AIROS_CI/summit/take-packages.sh" "$arch"
             echo "::endgroup::"
           done
 
       - name: Take the packages for stock Haiku
         if: inputs.haiku-releases != '' && needs.build.outputs.haiku == 'success'
         run: |
-          for release in ${{ inputs.haiku-releases }}; do
-            for arch in ${{ inputs.haiku-architectures }}; do
+          read -r -a releases <<< "$HAIKU_RELEASES"
+          read -r -a arches <<< "$HAIKU_ARCHITECTURES"
+          for release in "${releases[@]}"; do
+            for arch in "${arches[@]}"; do
               echo "::group::$arch for Haiku $release"
-              AIROS_TARGET=$release "$RUNNER_TEMP/airos-ci/summit/take-packages.sh" "$arch"
+              AIROS_TARGET=$release "$AIROS_CI/summit/take-packages.sh" "$arch"
               echo "::endgroup::"
             done
           done
