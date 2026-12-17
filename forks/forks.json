@@ -745,6 +745,10 @@
         {
           "from": "ci:forks/patches/expat-2.11.0.patch",
           "message": "Five upstream Expat library fixes after 2.11.0 (summit#494)"
+        },
+        {
+          "from": "ci:forks/patches/expat-2.11.0-cve-2026-154165.patch",
+          "message": "Upstream fix for CVE-2026-154165 after 2.11.0 (summit#494)"
         }
       ],
       "used_by": "Summit engine with GL compositing (Pi / ROCK 5 build-gl-deps.sh)",
