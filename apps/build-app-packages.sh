@@ -1488,7 +1488,16 @@ PY
 		-lWebKit -lJavaScriptCore -lbe -lstdc++ -lroot -lnetwork -lcrypto -lbnetapi \
 		-ltranslation -ltracker -lgame -lscintilla -llexilla -lcurl -lcolumnlistview \
 		-Wl,--hash-style=both -Wl,--build-id=sha1 $SUMMIT_HARDEN_LDFLAGS -o "$BUILDDIR/Summit"
-	"$TOOLS/rc/rc" -I "$SRC/resources" -o "$BUILDDIR/Summit.rsrc" "$SRC/resources/Summit.rdef"
+	# With the web process account the package installs Summit's fonts in
+	# data/Summit/Fonts, where Summit reads them (PrepareBundledFonts in
+	# src/main.cpp): the executable does not carry a second copy (11 MB).
+	# The builds for stock Haiku keep them in the executable.
+	local rdef=$SRC/resources/Summit.rdef
+	if [[ -n $web_user ]]; then
+		rdef=$BUILDDIR/Summit-package.rdef
+		grep -v "#'RAWT' import \"fonts/" "$SRC/resources/Summit.rdef" > "$rdef"
+	fi
+	"$TOOLS/rc/rc" -I "$SRC/resources" -o "$BUILDDIR/Summit.rsrc" "$rdef"
 
 	stage_begin
 	symbols_begin summit summit

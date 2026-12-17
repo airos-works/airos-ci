@@ -67,7 +67,9 @@ engine for stock Haiku carries every library it needs that the image lacks
   (Summit's `resources/Summit.WebUser`, made by package_daemon at install or
   first boot) that its web processes run as, and installs the fonts those
   processes use in `data/Summit/Fonts` (Summit #522, Summit's
-  `docs/hardening.md`). The builds for stock Haiku have neither.
+  `docs/hardening.md`), which its executable then does not carry again.
+  The builds for stock Haiku have neither, and keep the fonts in the
+  executable.
 - `summit_webkitlegacy` (Summit's `legacy/`): `libWebKitLegacy`, HaikuWebKit's
   BWebView API (WebPositive's) on Summit's engine, with Summit's developer
   tools as its web inspector. It provides, replaces and conflicts with
