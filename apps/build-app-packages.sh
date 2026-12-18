@@ -1792,12 +1792,15 @@ linux_node() {
 	echo "$node"
 }
 
-# aurora_launcher <directory>: the pool's aurora-host for ARCH, which Aurora
-# apps copy as their launcher, extracted into <directory>/data/aurora; needs
-# Aurora 0.3 or later. Remove <directory> with rm_attrs.
+# aurora_launcher <directory>: the aurora-host for ARCH, which Aurora apps copy
+# as their launcher, extracted into <directory>/data/aurora; needs Aurora 0.3
+# or later. Remove <directory> with rm_attrs. The Aurora package this run made
+# comes first: a job that builds aurora and pgadmin4 adds its packages to the
+# pool only when both are done, and the pool's is then the one before it.
 aurora_launcher() {
 	local aurora version
-	aurora=$(compgen -G "$AIROS_PACKAGES/$ARCH/aurora-[0-9]*-$ARCH.hpkg" | head -1) \
+	aurora=$(compgen -G "$OUT/aurora-[0-9]*-$ARCH.hpkg" | head -1) \
+		|| aurora=$(compgen -G "$AIROS_PACKAGES/$ARCH/aurora-[0-9]*-$ARCH.hpkg" | head -1) \
 		|| die "no aurora package for $ARCH in the pool: build Aurora first"
 	version=$(basename "$aurora" | sed 's/^aurora-\([0-9.]*\).*/\1/')
 	[[ $(printf '0.3\n%s\n' "$version" | sort -V | head -1) == 0.3 ]] \
