@@ -7,7 +7,7 @@
     },
     "summit": {
       "repo": "airos-works/summit",
-      "ref": "61ae3343b42dc2bc171afd383d5b83dd4f3ff25e"
+      "ref": "e2aabb2692b9d54fd76cc27d311f5c7d7cec8acd"
     },
     "burrow": {
       "repo": "airos-works/burrow",
@@ -523,14 +523,14 @@
       "wave": 4,
       "create": "fork",
       "github": "WebKit/WebKit",
-      "base": "d36e87a2582f476571668d723734a54bc3955ef4",
-      "branch": "summit-d36e87a2",
+      "base": "0a0eae469793b6a89dabcb68856965cd7c071fd7",
+      "branch": "summit-0a0eae46",
       "shallow": true,
       "sparse": true,
       "patches": [
         {
           "from": "summit:engine/patches/0001-haiku-port.patch",
-          "message": "Haiku port for Summit (haikuwebkit 295ca319, rebased onto d36e87a2)"
+          "message": "Haiku port for Summit (haikuwebkit 295ca319, rebased onto 0a0eae46)"
         },
         {
           "from": "summit:engine/arm64/patches/webkit-arm64-haiku.patch",
