@@ -1503,6 +1503,15 @@ PY
 		-lWebKit -lJavaScriptCore -lbe -lstdc++ -lroot -lnetwork -lcrypto -lbnetapi \
 		-ltranslation -ltracker -lgame -lscintilla -llexilla -lcurl -lcolumnlistview \
 		-Wl,--hash-style=both -Wl,--build-id=sha1 $SUMMIT_HARDEN_LDFLAGS -o "$BUILDDIR/Summit"
+	# summit-cli, the command for scripts (summit#738), from Summit revisions
+	# that have it. It needs neither the engine nor its libraries.
+	rm -f "$BUILDDIR/summit-cli"
+	if [[ -f $SRC/tools/cli/summit-cli.cpp ]]; then
+		${CROSS}g++ --sysroot="$SYSROOT" -specs="$UNWIND_SPECS" "${flags[@]}" \
+			"-DSUMMIT_VERSION=\"${SUMMIT_VERSION%-*}\"" "$SRC/tools/cli/summit-cli.cpp" "$SRC/src/core/CommandLine.cpp" \
+			-lbe -lnetwork -lstdc++ -lroot -Wl,--hash-style=both -Wl,--build-id=sha1 $SUMMIT_HARDEN_LDFLAGS \
+			-o "$BUILDDIR/summit-cli" || die "Summit: summit-cli did not build"
+	fi
 	# With the web process account the package installs Summit's fonts in
 	# data/Summit/Fonts, where Summit reads them (PrepareBundledFonts in
 	# src/main.cpp): the executable does not carry a second copy (11 MB).
@@ -1518,6 +1527,12 @@ PY
 	symbols_begin summit summit
 	install_binary "$BUILDDIR/Summit" "$BUILDDIR/Summit.rsrc" apps/Summit
 	install_file 644 "$SRC/resources/start.html" data/Summit/start.html
+	local cli_provides=
+	if [[ -e $BUILDDIR/summit-cli ]]; then
+		install_binary "$BUILDDIR/summit-cli" - bin/summit-cli
+		install_file 644 "$SRC/tools/cli/summit-cli.1" documentation/man/man1/summit-cli.1
+		cli_provides="cmd:summit_cli = ${SUMMIT_VERSION%-*}"
+	fi
 	# Summit Sync uses the pinned air/OS rclone backends, with a private
 	# pipe interface and a separate encrypted session per profile.
 	if [[ -x $SRC/tools/sync/build-rclone.sh ]]; then
@@ -1573,6 +1588,7 @@ licenses {
 provides {
 	summit = ${SUMMIT_VERSION%-*}
 	app:Summit = ${SUMMIT_VERSION%-*}
+	$cli_provides
 }
 requires {
 	$SUMMIT_HAIKU_REQUIRES
