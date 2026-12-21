@@ -2763,7 +2763,7 @@ build_craft() {
 	. "$AIROS_TOOLCHAIN/rust/env-$ARCH.sh"
 	local res=$SRC/apps/$app-haiku/resources triple=${RUST_TARGET//-/_}
 	local crates=(-p "$app-haiku") binaries=("apps/$binary")
-	case $app in figcraft|pdfcraft) crates+=(-p "$app-cli");; esac
+	case $app in figcraft|pdfcraft|vectorcraft) crates+=(-p "$app-cli");; esac
 	# Since WordCraft 0.15 the translations, spelling word lists and
 	# hyphenation patterns come from storytold/craft-i18n at the commit the
 	# app's craft-i18n.rev names, embedded at build time as upstream's
@@ -2822,6 +2822,13 @@ build_craft() {
 			install_file 644 "$i18n/$license" "documentation/packages/$app/licenses/craft-i18n/$license"
 		done < <(cd "$i18n" && { echo ATTRIBUTION.md; echo language-data/manifest.toml; find . -type f -regextype posix-extended \
 			-regex '\./((.*/)?(LICEN[CS]E|COPYING)[^/]*|language-data/licences/.*)' -printf '%P\n'; } | sort -u)
+	fi
+	if [[ $app == vectorcraft ]]; then
+		# PhotoCraft checks for a regular file beside the editor before using it.
+		install_binary "$BUILDDIR/target/$RUST_TARGET/release/vectorcraft-cli" - apps/vectorcraft-cli
+		binaries+=(apps/vectorcraft-cli)
+		mkdir -p "$STAGE/bin"
+		ln -s ../apps/vectorcraft-cli "$STAGE/bin/vectorcraft-cli"
 	fi
 	if [[ $app == figcraft ]]; then
 		install_binary "$BUILDDIR/target/$RUST_TARGET/release/figcraft-cli" - bin/figcraft-cli
