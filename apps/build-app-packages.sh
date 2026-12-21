@@ -2877,16 +2877,31 @@ build_craft() {
 		done
 		;;
 	esac
-	# The print backends render PDFs with hayro, which embeds Foxit fonts,
-	# Adobe CMaps and colour profiles. PdfCraft vendors it (its licences are
-	# in ATTRIBUTION.toml above); the others take it from crates.io.
-	local crate
+	# Office ports patch filesystem access and native file panels locally.
+	local dir
+	case $app in
+	wordcraft|gridcraft|deckcraft|pdfcraft)
+		for dir in cap-primitives rfd; do
+			[[ -d $SRC/vendor/$dir ]] || continue
+			for license in "$SRC/vendor/$dir"/LICENSE*; do
+				install_file 644 "$license" "documentation/packages/$app/licenses/vendor/$dir/$(basename "$license")"
+			done
+		done
+		;;
+	esac
+	# The PDF renderers embed Foxit fonts, Adobe CMaps and colour profiles.
+	# Follow the locked source to the right copy, including craft-libs patches.
+	local crate assets
 	for crate in hayro-cmap hayro-interpret hayro-jpeg2000; do
 		read -r version source < <(awk -F '"' -v name="$crate" '$0 == "name = \"" name "\"" { found = 1; next }
 			found && /^version = / { v = $2 } found && /^source = / { print v, $2; exit }
 			found && /^$/ { exit }' "$SRC/Cargo.lock") || continue
-		[[ $source == registry+* ]] || continue
-		for license in "$CARGO_HOME"/registry/src/*/"$crate-$version"/assets/*LICENSE*; do
+		case $source in
+		git+*craft-libs*) assets=$(echo "$CARGO_HOME"/git/checkouts/craft-libs-*/"${source: -40:7}"/vendor/"$crate"/assets) ;;
+		registry+*) assets=$(echo "$CARGO_HOME"/registry/src/*/"$crate-$version"/assets) ;;
+		*) continue ;;
+		esac
+		for license in "$assets"/*LICENSE*; do
 			install_file 644 "$license" "documentation/packages/$app/licenses/$crate/$(basename "$license")"
 		done
 	done
