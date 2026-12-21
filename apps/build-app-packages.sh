@@ -571,6 +571,21 @@ build_snap() {
 	finish_package snap demos/Snap
 }
 
+# airStore owns its cross build and package layout, including the offline
+# catalog. Only the source pin in core.lock.json enters the image.
+build_airstore() {
+	note airStore
+	snapshot airstore airstore
+	AIROS_SDK=$AIROS_SDK AIROS_DEPS=$AIROS_ROOT/deps "$SRC/tools/build-cross.sh" "$ARCH"
+	local package
+	for package in "$SRC/build/$ARCH"/airstore-*-"$ARCH".hpkg; do
+		verify_package "$package"
+		cp "$package" "$OUT/"
+		printf 'airstore\t%s\n' "$OUT/${package##*/}" >> "$APPBUILD/.summary"
+	done
+	"$TOOLS/rm_attrs" -rf "$SRC/build/$ARCH/stage"
+}
+
 # --- Clipper ----------------------------------------------------------------
 # The clipboard manager: the application and its two input_server add-ons
 # (global shortcuts, paste injection), staged as its tools/package-haiku.sh
@@ -3324,7 +3339,7 @@ main() {
 	setup_host_tools
 	setup_dependency_farm
 	local app
-	for app in airshot clipper msga burrow kiri lcdmonitor amp turbochook natter airtime airtop airpins \
+	for app in airshot airstore clipper msga burrow kiri lcdmonitor amp turbochook natter airtime airtop airpins \
 			airimager aircal snap wordcraft gridcraft deckcraft pdfcraft figcraft photocraft lightcraft vectorcraft \
 			effectcraft filmcraft aurora summit_webkit \
 			summit summit_webkitlegacy proton_bridge airos_mail proton_vpn code_oss github_desktop \
@@ -3335,7 +3350,7 @@ main() {
 		# (pinned for the images: apps/mail.lock.json; in the pool
 		# its airos_ name would also be copied into images as a library) and the
 		# Docker stack (their own CI jobs; build_docker also checks out forks)
-		[[ $app =~ ^(airpins|summit_webkit|summit|summit_webkitlegacy|airos_mail|code_oss|github_desktop|pgadmin4|signal_desktop|docker|compose|docker_desktop|telegram|moonlight|bambustudio|airdroid|photos)$ && ${#SELECTED[@]} -eq 0 ]] \
+		[[ $app =~ ^(airstore|airpins|summit_webkit|summit|summit_webkitlegacy|airos_mail|code_oss|github_desktop|pgadmin4|signal_desktop|docker|compose|docker_desktop|telegram|moonlight|bambustudio|airdroid|photos)$ && ${#SELECTED[@]} -eq 0 ]] \
 			&& continue
 		wanted "$app" && "build_$app"
 	done

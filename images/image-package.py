@@ -11,6 +11,10 @@
         built at that level: it defines kernel_debug_level_N (Haiku's
         headers/private/kernel/debug.h).
 
+    image-package.py store IMAGE TOOLS
+        Require the store and its menu entry. Reject optional applications
+        in the active or installer package directories.
+
     image-package.py require IMAGE TOOLS NAME ENTRY...
         Copies the package NAME out of the image's system/packages and checks
         that it has every ENTRY (a path inside the package, as `package list
@@ -107,6 +111,18 @@ def command_require(args):
     print(f"{names[0]}: all {len(args.entries)} entries")
 
 
+def command_store(args):
+    for directory in (PACKAGES, "myfs/_packages_"):
+        listing = release_feed.bfs_shell(args.tools, args.image, [f"ls {directory}"])
+        names = re.findall(r"\s(\S+\.hpkg)\s*$", listing, re.M)
+        bundled = [name for name in names if name.split("-", 1)[0] in release_feed.STORE_APPS]
+        if bundled:
+            sys.exit(f"{directory} still includes store applications: {bundled}")
+    args.name = "airstore"
+    args.entries = ["apps/airStore", "data/deskbar/menu/Applications/airStore"]
+    command_require(args)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -121,8 +137,11 @@ def main():
     require.add_argument("tools")
     require.add_argument("name")
     require.add_argument("entries", nargs="+")
+    store = commands.add_parser("store", help="require airStore and reject bundled store apps")
+    store.add_argument("image")
+    store.add_argument("tools")
     args = parser.parse_args()
-    {"replace": command_replace, "require": command_require}[args.command](args)
+    {"replace": command_replace, "require": command_require, "store": command_store}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -12,21 +12,37 @@ on a server of its own, **airos-summit**
 |---|---|---|---|
 | Images | `airos-works/haiku` `.github/workflows/airos-images.yml` | pushes to `master`, nightly, by hand | `airos-x86_64.iso` (X399 and other PCs; EFI and BIOS), `airos-arm64.iso` (ROCK 5 ITX and other UEFI arm64 boards), `airos-rpi4.img` (Raspberry Pi 4 and 5 SD card for Balena Etcher, one image for both; boots with no install), `airos-cubie.img` (Radxa Cubie A7S SD card), and, built and smoke-tested but not published, `airos-riscv64.img` ([below](#the-risc-v-image)) |
 | Applications | each app repository's `.github/workflows/airos.yml` → [`app.yml`](.github/workflows/app.yml) | pushes to `main` | x86_64 and arm64 packages of Amp, airTime, Kiri, Clipper, MSGA, airShot, AirTop, Burrow, Natter, Turbo Chook, Snap, WordCraft, Proton VPN, Proton Mail Bridge, Aurora and Code - OSS; every app builds from its `main` branch (Code - OSS from `haiku`, MSGA from `airos`); a rolling `latest` release and the "Latest builds" section of each README |
-| Office, Media, Bridge and Mail | each image build → [`build-pinned.sh`](apps/build-pinned.sh) | source pins and image SDK | Clipper, MSGA, WordCraft, GridCraft, DeckCraft and PdfCraft (Office), PhotoCraft, LightCraft, VectorCraft, EffectCraft and FilmCraft (Media), Proton Mail Bridge and Mail for x86_64 and ARM64; with verified Deskbar menu links |
+| Core and Mail | each desktop image build → [build-pinned.sh](apps/build-pinned.sh) | source pins and image SDK | Clipper, airStore and Mail with verified Deskbar links |
 | Summit | `airos-works/summit` `.github/workflows/airos.yml` → [`summit.yml`](.github/workflows/summit.yml) | pushes to `main`, nightly at 13:17 UTC (two hours before the images) | `summit_webkit` (the WebKit engine), `summit` (the browser) and `summit_webkitlegacy` (HaikuWebKit's BWebView API on the engine); with `haiku-releases`, the first two for stock Haiku R1/beta6 (x86_64) and a stock arm64 nightly ([below](#builds-for-stock-haiku)) |
 | SDKs and dependencies | this repository, [`sdk-deps.yml`](.github/workflows/sdk-deps.yml) | changes to `sdk/`, `deps/`, `lib/` or the fork pins, by hand | cross SDKs, third-party libraries, firmware, the GL stacks |
 
 The applications and Summit go into the **package pool**
 (`/data2/airos/packages/{x86_64,arm64,any}`). Each image build takes the
 newest successful builds from that pool, and stops if any application in
-`IMAGE_APPS` (`images/build-image.sh`) is missing from it. Office, Media and Developer are built directly
-for each image SDK from [`apps/office.lock.json`](apps/office.lock.json),
-[`apps/media.lock.json`](apps/media.lock.json) and [`apps/developer.lock.json`](apps/developer.lock.json), so both architectures use the
-same reviewed sources. Update those pins to select newer versions; a pin
-must be a commit on its declared release branch (`main` by default), and a pin off that branch, missing
-apps or incorrect menu links stop the image build. Turbo Chook's own workflow
-still builds its packages into the pool, but no image takes them since
-2026-10-19.
+`IMAGE_APPS` (`images/build-image.sh`) is missing from it. The desktop builds
+pin Clipper and airStore in [core.lock.json](apps/core.lock.json) and
+Mail in [mail.lock.json](apps/mail.lock.json). The image build checks
+that each pin belongs to its declared release branch and verifies the
+binaries and menu links. Turbo Chook remains a pool-only build.
+
+## Optional applications
+
+[airStore](https://github.com/airos-works/airStore) manages the Craft suite,
+MSGA, Aurora, Code – OSS, GitHub Desktop, pgAdmin 4, Signal, Proton VPN,
+Proton Mail Bridge, Weather and airCase. airDroid and Telegram are available
+on x86_64. New desktop images include the store and shared runtimes.
+The smoke test checks the finished image for accidentally bundled apps.
+
+To rebuild a candidate, use the app pipeline or run
+`apps/build-pinned.sh SET ARCH OUTPUT_DIR` with the office, media, developer
+or bridge pins. Follow the [airStore review and publication process](https://github.com/airos-works/airStore/blob/main/CONTRIBUTING.md)
+to release a package. Catalog updates reach users independently of image builds.
+
+When publishing an update, [release-feed.py](images/release-feed.py) keeps
+the last bundled versions available as optional entries. System Updater
+skips absent apps and retains existing installations. airStore detects
+installed versions directly. Run `AIROS_UPDATE_KEEP=1 python3 images/test_store.py`
+to exercise the transition across releases and feed pruning.
 
 ## Builds for stock Haiku
 
@@ -78,16 +94,7 @@ engine for stock Haiku carries every library it needs that the image lacks
   HaikuPorts' engine for them. The images have no WebPositive (the tree
   stopped building it on 17 October 2026, Summit is the browser).
 - Amp, airTime, Kiri, airShot and Burrow.
-- **Proton Mail Bridge**, built from the reviewed `master` commit in
-  `apps/bridge.lock.json`, with the native system key store and Qt Quick desktop.
-  `build-pinned.sh bridge` builds it during image assembly and verifies its
-  Applications menu entry. On x86_64 its Qt, gRPC and protobuf runtime
-  dependencies are resolved with the image's other packages; on ARM64 the
-  package carries its own Qt and comes with the `qsystray` package built
-  beside it.
-  Each push to the fork's `master` also builds the package in its own
-  workflow and publishes it as the rolling `latest` release; images keep
-  using the reviewed pin.
+- **airStore** in Applications and **Clipper** in Office.
 - **Mail** (airos-works/mail), which replaces Haiku's Mail: built from
   the reviewed `main` commit in `apps/mail.lock.json` by `build-pinned.sh mail`
   during image assembly, installed as `apps/Mail` with Haiku's Mail icon and
@@ -124,45 +131,14 @@ engine for stock Haiku carries every library it needs that the image lacks
   boards' drivers where they offer 3.1) and says why elsewhere. arm64
   builds link the GL stack's libglvnd (`deps/build-gl.sh`), which the arm64
   SDK does not have.
-- **Aurora**, which runs Electron apps (pgAdmin 4's desktop app, for
-  one) as native windows on Summit's engine, with Node.js 22 (`nodejs22`,
-  the version its runtime is tested with): HaikuPorts' on x86_64; on ARM64
-  the one from `deps/recipes/nodejs22.sh`, the release tarball with
-  HaikuPorts' patches, cross-built from Linux with full ICU, OpenSSL and
-  nghttp2 from `airos_openssl` and `airos_nghttp2`, without npm, which the
-  image takes from the pool.
-- **Code - OSS** (airos-works/vscode, branch `haiku`), Visual Studio Code's
-  open source build, on Aurora: `build_code_oss` builds its workbench with
-  gulp on Linux, once per commit, and cross-builds its native modules for
-  each architecture with the pool's `aurora-host` as its launcher. On x86_64
-  it requires HaikuPorts' `ripgrep` and `git`, which the image takes in;
-  arm64 images carry `git` (with `nano`, its editor) from
-  `deps/recipes/git.sh` and `nano.sh`, and have no ripgrep.
-- **GitHub Desktop** (airos-works/desktop, branch `haiku`), on Aurora the same
-  way (`build_github_desktop`), with the system's git.
-- **pgAdmin 4** (airos-works/aurora `ports/pgadmin4`, built with Aurora in
-  its CI job), on Aurora with a Python 3.12 environment of its own whose
-  native modules are cross-built on Linux (`build_pgadmin4`). arm64 images
-  carry it with `libffi`, `python3.12` and `postgresql18` (the client) from
-  `deps/recipes/`. x86_64 images leave it out (it stays in the pool): its
-  183 MB package took the ISO's `.xz` past GitHub's 2 GiB limit per release
-  file.
-- **Signal Desktop** (airos-works/Signal-Desktop, branch `airos`), on Aurora
-  (`build_signal_desktop`): its JavaScript is built with rolldown on Linux,
-  once per commit, and its native modules, libsignal (Rust with BoringSSL)
-  and SQLCipher, are cross-built for each architecture from upstream's
-  sources at the versions it names (`scripts/haiku/native.sh`). In the
-  Deskbar's **Applications** folder; voice and video calls are not
-  available (RingRTC is WebRTC).
+- Runtime dependencies for existing installations and store apps, including
+  Node.js 22 for Aurora and Python 3.12 and the PostgreSQL client on arm64.
 - **Docker** (the `docker`, `compose` and `docker_desktop` app jobs): the CLI
   (`docker_cli`), the Engine (`docker_engine`) with `containerd` and the
   buildx plugin (`docker_buildx`), Compose (`docker_compose`) and Docker
   Desktop (`dockerdesktop`), on both architectures.
-- Code - OSS, GitHub Desktop, pgAdmin 4 and Docker Desktop are in the
-  Deskbar's **Developer** folder (each package's own
-  `data/deskbar/menu/Developer` link).
-- **AirTop** (airos-works/airtop), a system monitor, and **Proton VPN**
-  (airos-works/proton-vpn-airos-app), in Applications.
+  Docker Desktop appears in Deskbar’s Developer folder.
+- **AirTop** (airos-works/airtop), a system monitor in Applications.
 - **airCal** (airos-works/airCal), calendars and to-dos with Google
   Calendar, CalDAV, Google Tasks and Todoist sync, on every target, in the
   Deskbar's **Applications** folder (its package's own link).
@@ -174,30 +150,8 @@ engine for stock Haiku carries every library it needs that the image lacks
 - **airImager** (airos-works/airimager), which writes air/OS images (the
   `.iso.xz`/`.img.xz` downloads, `.iso`, `.img`) to USB sticks and SD cards
   and verifies them, on every target, in the Deskbar's **Utilities** folder.
-- x86_64: **airDroid** (airos-works/airDroid), Android apps in their own
-  windows, Waydroid's model: LineageOS in a Linux VM on NVMM, with OpenGL
-  on the host GPU (virgl); Android is downloaded on its first start. In
-  the Deskbar's **Applications** folder, with its Android apps in
-  **Android apps**.
 - Raspberry Pi 4 and Cubie A7S: **AirPins** (airos-works/AirPins), the GPIO
   tool for their pin headers.
-- **Office**, between Applications and Utilities in Deskbar: Clipper,
-  MSGA (airos-works/msga, the native Slack client on the Be API, from its
-  `airos` branch), WordCraft, GridCraft, DeckCraft and PdfCraft on every
-  target. The Craft
-  apps use the pinned Rust nightly with a compiled standard library; ARM64
-  uses `sdk/targets/aarch64-unknown-haiku.json`. PDFCraft’s ARM64 AWS-LC
-  build uses static ARMv8-A capabilities because AWS-LC has no Haiku
-  runtime CPU probe.
-- **Media**, between Office and Utilities in Deskbar: PhotoCraft (layered
-  image editor), LightCraft (photo library and RAW developer), VectorCraft
-  (vector illustration), EffectCraft (motion graphics and effects) and
-  FilmCraft (video editor) on every target, built the same way. PhotoCraft,
-  LightCraft, VectorCraft and FilmCraft embed the craft-fonts collection
-  pinned beside them. All render with Vulkan where the machine has a hardware
-  driver and fall back to the CPU otherwise; EffectCraft and FilmCraft play
-  and record sound through the Media Kit and read other formats with its
-  codecs.
 - x86_64: Qt 6 (`qt6_base` and what it needs): HaikuPorts' package with the
   Haiku platform plugin from airos-works/qt6-haikuplugins `airos`, which draws at
   the desktop's density and reconnects existing tray icons after missed
@@ -302,7 +256,7 @@ engine for stock Haiku carries every library it needs that the image lacks
 
 Each image comes with a `manifest.json` listing every package that went in,
 with its SHA-256, the Haiku commit and the airos-ci commit that built it
-(`recipe`: its fork, Office and Media pins), also named in the GitHub release. Images are smoke-tested in QEMU:
+(`recipe`: its fork pins, with core and mail sources recorded separately), also named in the GitHub release. Images are smoke-tested in QEMU:
 x86_64 and arm64 must reach the graphical session; for the Pi, the SD card
 layout is checked. Cubie validates the GPT, boot-chain sectors and ESP files,
 then boots the image through UEFI on QEMU’s ARM64 virt machine. These checks

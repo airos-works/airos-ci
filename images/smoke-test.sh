@@ -121,11 +121,9 @@ work=$(mktemp -d "$TMPDIR/smoke-$TARGET-XXXXXX")
 
 xz -dc "$image" > "$work/image"
 
-# Verify the design editor and its build gate in the finished BFS on every
-# target that has the applications (riscv64 has none yet).
+# Every application image must carry airStore without the optional apps.
 tools=$AIROS_BUILD/haiku-$BUILD_NAME/objects/linux/x86_64/release/tools
-[[ $TARGET == riscv64 ]] || python3 "$AIROS_CI/images/image-package.py" require "$work/image" "$tools" figcraft \
-    apps/FigCraft bin/figcraft-cli data/deskbar/menu/Developer/FigCraft
+[[ $TARGET == riscv64 ]] || python3 "$AIROS_CI/images/image-package.py" store "$work/image" "$tools"
 
 if [[ $TARGET == riscv64 ]]; then
 	# The layout: the EFI system partition from 4 MiB, the BFS volume, the

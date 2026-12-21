@@ -88,13 +88,10 @@ if [[ ${CLEAN:-0} == 1 ]]; then
 	[[ $TARGET == x86_64 || $TARGET == arm64 ]] || rm -rf "$AIROS_BUILD/haiku-$TARGET/objects" "$AIROS_BUILD/haiku-$TARGET/generated"
 fi
 
-# The applications every image carries (Summit is the default browser; Snap
-# is in the Deskbar menu's Demos folder, airImager, the image writer, in its
-# Utilities folder; airCal, calendars and to-dos, and Photos, the photo
-# library, in Applications), and the ones built here at the pins in
-# apps/office.lock.json and media.lock.json for the Office and Media folders.
-IMAGE_APPS=(summit summit_webkit amp airtime kiri airshot burrow snap airimager aircal photos)
-PINNED_SETS=(office media developer)
+# The base desktop. Build airStore and Clipper from reviewed sources, and
+# leave store applications out of both the live system and installer extras.
+IMAGE_APPS=(summit summit_webkit amp airtime kiri airshot burrow snap airimager aircal photos airtop)
+PINNED_SETS=(core)
 # HaikuWebKit's BWebView API on Summit's engine (Summit's legacy/, built by
 # the Summit pipeline), in place of HaikuPorts' haikuwebkit: it provides and
 # replaces haikuwebkit and haikuwebkit_devel, so WebPositive and other
@@ -105,28 +102,9 @@ IMAGE_APPS+=(summit_webkitlegacy)
 [[ $TARGET != rpi4 && $TARGET != cubie ]] || IMAGE_APPS+=(rpi_installer)
 # AirPins, the GPIO tool of the boards' pin headers
 [[ $TARGET != rpi4 && $TARGET != cubie ]] || IMAGE_APPS+=(airpins)
-# Aurora needs Node.js: HaikuPorts' nodejs22 on x86_64 (below), airos-ci's
-# (deps/recipes/nodejs22.sh, in the pool) on arm64. Proton Mail Bridge links
-# HaikuPorts' Qt on x86_64 and carries its own on arm64. Mail replaces Haiku's
-# (the tree leaves Haiku's Mail out of x86_64 and arm64 images); arm64 images
-# get it below, once the tree is known.
-IMAGE_APPS+=(aurora)
-# AirTop (system monitor), and Code - OSS and GitHub Desktop on Aurora (on
-# x86_64 they require HaikuPorts' ripgrep and git, which come in with the
-# requires below; arm64 images get git from deps/recipes/git.sh, below).
-IMAGE_APPS+=(airtop code_oss github_desktop)
-# pgAdmin 4 on Aurora, with its own Python environment: arm64 images get
-# Python 3.12 and the PostgreSQL client from deps/recipes (below). Not on
-# x86_64: its 183 MB package took the ISO's .xz past GitHub's 2 GiB limit
-# per release file (the owner's choice, 2026-12-17). It stays in the pool.
-[[ $TARGET == x86_64 ]] || IMAGE_APPS+=(pgadmin4)
-# Signal Desktop on Aurora, in the Deskbar's Applications folder (its
-# package's own link): libsignal and SQLCipher are in its package; calls are
-# not available (RingRTC is WebRTC).
-IMAGE_APPS+=(signal_desktop)
 # The Docker stack (the docker, compose and docker_desktop app jobs): the CLI,
 # the Engine with containerd and the buildx plugin, Compose, and Docker
-# Desktop, which joins the three above in the Deskbar's Developer folder.
+# Desktop in the Deskbar's Developer folder.
 IMAGE_APPS+=(docker_cli docker_engine containerd docker_buildx docker_compose dockerdesktop)
 # The Linux VM that runs containers from Linux images (built by the docker
 # job): NVMM on x86_64, emulation (TCG, much slower) on arm64.
@@ -137,15 +115,10 @@ if [[ $ARCH == riscv64 ]]; then
 	IMAGE_APPS=()
 	PINNED_SETS=()
 fi
-# airDroid: Android apps in a Linux VM on NVMM (Waydroid's model; its own CI
-# job), x86_64 only: arm64 has no hypervisor. Android itself (about 1 GB) is
-# downloaded on its first start. It needs BFS's gap fix (haiku 4879942cdc):
-# before it, the guest's disk image came out corrupt.
-[[ $TARGET != x86_64 ]] || IMAGE_APPS+=(airdroid)
 if [[ $TARGET == x86_64 ]]; then
-	PINNED_SETS+=(bridge mail)
+	PINNED_SETS+=(mail)
 elif [[ $ARCH == arm64 ]]; then
-	PINNED_SETS+=(bridge)
+	# Shared runtime for users upgrading with existing Aurora applications.
 	IMAGE_APPS+=(nodejs22)
 fi
 # Every one of them is required: stop now, before the long builds, rather than
@@ -155,9 +128,6 @@ for app in "${IMAGE_APPS[@]}"; do
 	compgen -G "$AIROS_PACKAGES/$ARCH/$app-[0-9]*-$ARCH.hpkg" > /dev/null || missing+=("$app")
 done
 [[ ${#missing[@]} -eq 0 ]] || die "not in the package pool $AIROS_PACKAGES/$ARCH: ${missing[*]}"
-# Proton VPN, in every image (x86_64 and arm64 builds are in the pool); the
-# copy below stops the image if it is missing.
-[[ $ARCH == riscv64 ]] || IMAGE_APPS+=(proton_vpn)
 
 # 1. Haiku at REF: the SDK build updates the worktree and the build directory
 #    of the architecture and builds haiku.hpkg and the host tools.
@@ -276,9 +246,7 @@ build_stage "rclone" "deps/build-rclone.sh"
 file=$(ls "$pool"/rclone-[0-9]*-"$ARCH".hpkg 2>/dev/null | head -n 1 || true)
 [[ -n $file ]] || die "deps/build-rclone.sh left no rclone package in $pool"
 cp "$file" "$WORK/packages/"
-# Office, Media and Developer are part of every release image: build-pinned.sh stops the
-# image (and verify-pinned.sh checks it again) instead of silently publishing
-# one without a requested application.
+# Always verify the pinned binaries and Deskbar entries.
 for set in "${PINNED_SETS[@]}"; do
 	build_stage "${set^}" "$(json "$AIROS_CI/apps/$set.lock.json" \
 		'", ".join(e["binary"] for e in d.values() if "binary" in e)')"
@@ -546,8 +514,12 @@ PY
 	# What is in $WORK/packages already is not fetched again as a dependency:
 	# HaikuPorts' qt6_base came in for qt6_declarative next to the patched one,
 	# and the image had both (airos-works/haiku#46).
+	# Keep runtime dependencies of already installed apps on upgrades, even
+	# though those applications no longer participate in image resolution.
+	runtimes=(nodejs22 cmd:git cmd:rg lib:libslirp cmd:unzip cmd:curl lib:libglib_2.0
+		'qt6_declarative>=6.10.3' 'qt6_svg>=6.10.3' 'grpc>=1.53.0' 'protobuf>=3.20.1')
 	files=$(AIROS_CACHE=$AIROS_CACHE AIROS_SDK=$AIROS_SDK \
-		"$AIROS_CI/deps/haikuports.py" fetch --have "$WORK/packages" x86_64 nodejs22 gcc_syslibs $requires) \
+		"$AIROS_CI/deps/haikuports.py" fetch --have "$WORK/packages" x86_64 "${runtimes[@]}" gcc_syslibs $requires) \
 		|| die "HaikuPorts cannot provide what the image's packages require"
 	# Architecture-neutral packages that the build system's list names under
 	# the architecture (file_data, which file and with it python3.12 need: jam
@@ -970,7 +942,7 @@ if [[ $TARGET == apple ]]; then
 	( cd "$dest" && sha256sum airos-apple-loader.efi > airos-apple-loader.efi.sha256 )
 fi
 image_sha=$(sha256sum "$BUILD/$IMAGE" | cut -d' ' -f1)
-# The airos-ci revision that made the image: its fork pins, Office and Media
+# The airos-ci revision that made the image: its fork pins, core and Mail
 # pins and recipes; "modified" when the checkout had uncommitted changes.
 AIROS_CI_COMMIT=$(git -C "$AIROS_CI" rev-parse HEAD 2>/dev/null || echo unknown) \
 AIROS_CI_MODIFIED=$(git -C "$AIROS_CI" status --porcelain --untracked-files=no 2>/dev/null | head -c1) \
@@ -996,10 +968,7 @@ for path in sorted(glob.glob(os.path.join(inputs, "*-sources.txt"))
 json.dump({
     "inputs": sources,
     # (riscv64 has none of the pinned sets)
-    "office": json.load(open(os.path.join(pkgdir, "office-sources.json"))) if os.path.exists(os.path.join(pkgdir, "office-sources.json")) else None,
-    "developer": json.load(open(os.path.join(pkgdir, "developer-sources.json"))) if os.path.exists(os.path.join(pkgdir, "developer-sources.json")) else None,
-    "media": json.load(open(os.path.join(pkgdir, "media-sources.json"))) if os.path.exists(os.path.join(pkgdir, "media-sources.json")) else None,
-    "bridge": json.load(open(os.path.join(pkgdir, "bridge-sources.json"))) if os.path.exists(os.path.join(pkgdir, "bridge-sources.json")) else None,
+    "core": json.load(open(os.path.join(pkgdir, "core-sources.json"))) if os.path.exists(os.path.join(pkgdir, "core-sources.json")) else None,
     "mail": json.load(open(os.path.join(pkgdir, "mail-sources.json"))) if os.path.exists(os.path.join(pkgdir, "mail-sources.json")) else None,
     "recipe": {"repository": "https://github.com/airos-works/airos-ci",
                "commit": os.environ["AIROS_CI_COMMIT"],

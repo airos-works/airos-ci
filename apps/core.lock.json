@@ -1,0 +1,14 @@
+{
+  "clipper": {
+    "repository": "https://github.com/airos-works/clipper.git",
+    "commit": "56f3b9d57f0ce9c3f64bb70c1e55a259af0a392e",
+    "binary": "Clipper",
+    "menu_folder": "Office"
+  },
+  "airstore": {
+    "repository": "https://github.com/airos-works/airStore.git",
+    "commit": "d06c74504cc06e6539d0dbfa682537d982622b97",
+    "binary": "airStore",
+    "menu_folder": "Applications"
+  }
+}

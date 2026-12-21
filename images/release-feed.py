@@ -29,6 +29,7 @@ import datetime
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import struct
@@ -497,7 +498,7 @@ def package_changes(old, new, unchanged=()):
 def app_commits(old_manifest, new_manifest):
     """Commits of the applications and build inputs pinned in each image."""
     apps = []
-    for key in ("office", "media", "developer", "bridge", "mail"):
+    for key in ("core", "office", "media", "developer", "bridge", "mail"):
         old, new = (old_manifest or {}).get(key) or {}, (new_manifest or {}).get(key) or {}
         if not isinstance(new, dict):
             continue
@@ -618,6 +619,28 @@ def mark_equivalents(tools, feed, staged, previous, release):
         f"{other_version} with only another version")
 
 
+# Existing System Updater clients deactivate anything their last release
+# owned that disappears. Retain the last shipped builds as optional entries
+# *only in the update feed*. They have already been published. Never source
+# these from the rolling app pool or advance them with OS releases.
+STORE_APPS = frozenset("""
+    deckcraft effectcraft figcraft filmcraft gridcraft lightcraft pdfcraft
+    photocraft vectorcraft wordcraft msga aurora code_oss github_desktop
+    pgadmin4 signal_desktop airdroid aircase weather telegram_airos
+    proton_vpn proton_bridge
+""".split())
+
+
+def retain_store_apps(previous, release):
+    names = {p["name"] for p in release["packages"]}
+    if "airstore" not in names or not previous:
+        return
+    for package in previous["packages"]:
+        name = package["name"]
+        if (name in STORE_APPS or name == "qsystray") and name not in names:
+            release["packages"].append(dict(package, optional=True))
+
+
 def command_publish(args):
     image_dir = os.path.abspath(args.image_dir)
     staged = os.path.join(image_dir, "release")
@@ -627,7 +650,7 @@ def command_publish(args):
     if args.target == "x86_64":
         from installer_smoke import require_installer_smoke
         require_installer_smoke(image_dir)
-    release = json.load(open(os.path.join(staged, "release.json")))
+    release = json.loads(Path(staged, "release.json").read_text())
     if release.get("target") != args.target:
         sys.exit(f"the release is for {release.get('target')}, not {args.target}")
 
@@ -636,7 +659,7 @@ def command_publish(args):
         args.target))
     os.makedirs(os.path.join(feed, "packages"), exist_ok=True)
     index_path = os.path.join(feed, "index.json")
-    index = json.load(open(index_path)) if os.path.exists(index_path) else {
+    index = json.loads(Path(index_path).read_text()) if os.path.exists(index_path) else {
         "format": 1, "target": args.target, "builds": []}
     builds = [b for b in index["builds"] if b["id"] != release["id"]]
 
@@ -646,13 +669,13 @@ def command_publish(args):
         if build["id"] < release["id"]:
             path = os.path.join(feed, build["manifest"])
             if os.path.exists(path):
-                previous = json.load(open(path))
+                previous = json.loads(Path(path).read_text())
             break
 
     # earlier builds of the same files that only their file times tell apart
     tools = args.tools
     if not tools and os.path.exists(os.path.join(staged, "tools")):
-        tools = open(os.path.join(staged, "tools")).read().strip()
+        tools = Path(staged, "tools").read_text().strip()
     unchanged = set()
     if previous and tools:
         mark_equivalents(tools, feed, staged, previous, release)
@@ -660,6 +683,10 @@ def command_publish(args):
             if p.get("equivalent") and any(o["sha256"] in p["equivalent"]
                 or o["sha256"] == p["sha256"] for o in previous["packages"]
                 if o["name"] == p["name"])}
+
+    # After mark_equivalents, which reads only files extracted from the
+    # image. The retained HPKGs already live in the feed's package store.
+    retain_store_apps(previous, release)
 
     # the packages, once each
     for package in release["packages"]:
@@ -692,11 +719,11 @@ def command_publish(args):
     manifest = None
     manifest_path = os.path.join(image_dir, "manifest.json")
     if os.path.exists(manifest_path):
-        manifest = json.load(open(manifest_path))
+        manifest = json.loads(Path(manifest_path).read_text())
     changes = {"previous": previous["id"] if previous else ""}
     source = args.haiku_source
     if not source and os.path.exists(os.path.join(staged, "haiku-source")):
-        source = open(os.path.join(staged, "haiku-source")).read().strip()
+        source = Path(staged, "haiku-source").read_text().strip()
     if previous:
         commits, more = git_log(source,
             previous.get("haiku", {}).get("commit"),
@@ -711,7 +738,7 @@ def command_publish(args):
     release["changes"] = changes
     if manifest:
         release["image_manifest"] = {key: manifest.get(key)
-            for key in ("office", "media", "developer", "bridge", "mail", "recipe", "inputs")}
+            for key in ("core", "office", "media", "developer", "bridge", "mail", "recipe", "inputs")}
 
     relative = os.path.join("builds", release["id"], "update.json")
     write_json(os.path.join(feed, relative), release)
@@ -737,9 +764,10 @@ def command_publish(args):
     for build in builds:
         path = os.path.join(feed, build["manifest"])
         if os.path.exists(path):
-            for package in json.load(open(path)).get("packages", []):
+            retained = json.loads(Path(path).read_text())
+            for package in retained.get("packages", []):
                 used.add(package["sha256"])
-            for boot in json.load(open(path)).get("boot_files", []):
+            for boot in retained.get("boot_files", []):
                 used.add(boot["sha256"])
     for kind in ("packages", "boot"):
         directory = os.path.join(feed, kind)
