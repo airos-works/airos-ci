@@ -1533,6 +1533,21 @@ PY
 		install_file 644 "$SRC/tools/cli/summit-cli.1" documentation/man/man1/summit-cli.1
 		cli_provides="cmd:summit_cli = ${SUMMIT_VERSION%-*}"
 	fi
+	# The content blocker's default lists, compiled by Summit's Linux build
+	# (summit#747), from Summit revisions that use them. The script checks
+	# the release's signature; without the lists the package is made all the
+	# same, and a new profile compiles them itself.
+	rm -rf "$BUILDDIR/prepared-lists"
+	if [[ -x $SRC/tools/fetch-prepared-lists.sh ]]; then
+		"$SRC/tools/fetch-prepared-lists.sh" "$BUILDDIR/prepared-lists"
+	fi
+	if [[ -f $BUILDDIR/prepared-lists/settings.json ]]; then
+		install_file 644 "$BUILDDIR/prepared-lists/settings.json" data/Summit/content-blocker/settings.json
+		local list
+		for list in "$BUILDDIR"/prepared-lists/Store/*; do
+			install_file 644 "$list" "data/Summit/content-blocker/Store/$(basename "$list")"
+		done
+	fi
 	# Summit Sync uses the pinned air/OS rclone backends, with a private
 	# pipe interface and a separate encrypted session per profile.
 	if [[ -x $SRC/tools/sync/build-rclone.sh ]]; then
