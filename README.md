@@ -542,10 +542,11 @@ Setting it up again:
 2. On the server: `sudo server/setup-summit-server.sh` (the RAID10, the
    `airos` group and `ghrunner`, the packages of `server/provision.sh`, swap,
    the memory guard, the rsync daemon, the SSH key). The memory guard gives
-   the CI runner and Docker's containers one budget, `builds.slice` (all but
-   7 GB of the memory: 92 GB), and logins `user.slice` (40 GB), neither of
-   which may swap: builds that want more lose a compile to the OOM killer
-   instead of swapping the server to a standstill.
+   the CI runner and Docker's containers one budget, `builds.slice` (what the
+   other two leave: 104 GB of 216), logins `user.slice` (`USER_MEM_GB`,
+   100 GB) and the system 12 GB. The budgets may not swap: builds that want
+   more lose a compile to the OOM killer instead of swapping the server to a
+   standstill.
 3. On airos-build: `install -m 755 server/summit-sdk-serve.sh
    ~/.local/bin/summit-sdk-serve`, and the key line the set-up printed into
    `~/.ssh/authorized_keys`.

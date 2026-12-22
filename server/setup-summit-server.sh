@@ -40,10 +40,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 USER_NAME=${USER_NAME:-jmgasper}
 MAIN_IP=${MAIN_IP:-192.168.1.200}       # airos-build
 SWAP_GB=${SWAP_GB:-32}
-# Memory budgets (see "memory guard"): the builds get all but BUILDS_RESERVE_GB
-# of the memory, logins and by-hand builds USER_MEM_GB.
-BUILDS_RESERVE_GB=${BUILDS_RESERVE_GB:-7}
-USER_MEM_GB=${USER_MEM_GB:-40}
+# Memory budgets (see "memory guard"): logins and by-hand builds get
+# USER_MEM_GB, the system SYSTEM_MEM_GB, and the builds the rest.
+SYSTEM_MEM_GB=${SYSTEM_MEM_GB:-12}
+USER_MEM_GB=${USER_MEM_GB:-100}
 MD=/dev/md/data
 MNT=/data
 
@@ -221,9 +221,12 @@ note "memory guard"
 # neither may swap, so a build that wants more than its budget has its biggest
 # compile killed instead. CI's air/OS engine build at 32 jobs peaks at 60-66 GB
 # and has reached 81 GB plus 15 GB of swap. A killed CI build wants fewer
-# jobs, not a bigger budget. Sized on 11 December 2026 at 104 GB: 92 + 40.
+# jobs, not a bigger budget. The budgets must fit in the memory together: 92 +
+# 40 on 99 GB took the server down for 13 hours on 22 December 2026. Sized on
+# 23 December 2026 at 216 GB: 104 + 100.
 mem_gib=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
-builds_gb=$(( mem_gib - BUILDS_RESERVE_GB ))
+builds_gb=$(( mem_gib - USER_MEM_GB - SYSTEM_MEM_GB ))
+(( builds_gb >= 64 )) || die "$mem_gib GB leaves the builds $builds_gb GB, too little for an engine build: set USER_MEM_GB lower"
 cat > /etc/systemd/system/builds.slice <<EOF
 # air/OS Summit build server (airos-ci server/setup-summit-server.sh): the CI
 # runner and Docker build containers, one memory budget and no swap.
