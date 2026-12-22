@@ -202,6 +202,13 @@ if [[ $ARCH == arm64 ]]; then
 	build_stage "ICU, ncurses and bison" "deps/recipes/icu74.sh, ncurses6.sh, bison.sh"
 	"$AIROS_CI/deps/build-deps.sh" arm64 icu74 ncurses6 bison
 fi
+# LibRaw for the RAW translator, on both architectures (deps/recipes/libraw.sh;
+# after libjpeg_turbo, which it links on arm64): the build system's HaikuPorts
+# list has the 2020 one for x86_64 and none for arm64.
+if [[ $ARCH != riscv64 ]]; then
+	build_stage "LibRaw" "deps/recipes/libraw.sh"
+	"$AIROS_CI/deps/build-deps.sh" "$ARCH" libraw
+fi
 # ROCK 5 and Pi: the GL stack (Panfrost; V3D and V3DV) against this Haiku
 # revision, which also refuses a Mali CSF ABI that differs from the tree's
 # driver (deps/build-gl.sh; incremental like NVK). The Cubie's comes from
@@ -219,7 +226,7 @@ fi
 
 WORK=$AIROS_WORK/image-$TARGET
 rm -rf "$WORK"
-mkdir -p "$WORK"/{packages,fonts,freetype,libpng,imagelibs,ffmpeg,mupdf,libs,egl,demos,apps,firmware,add-ons}
+mkdir -p "$WORK"/{packages,fonts,freetype,libpng,imagelibs,libraw,ffmpeg,mupdf,libs,egl,demos,apps,firmware,add-ons}
 
 # 2. The inputs.
 note "inputs"
@@ -260,6 +267,18 @@ for file in "$pool"/airos_*-"$ARCH".hpkg "$pool"/rock5_*-"$ARCH".hpkg \
 		"$pool"/wpa_supplicant-*-"$ARCH".hpkg "$pool"/*_wifi_firmwares-*-any.hpkg "$any"/*.hpkg; do
 	[[ $ARCH != riscv64 && -e $file ]] && cp "$file" "$WORK/packages/"
 done
+# LibRaw (above) as HAIKU_LIBRAW_PACKAGES_DIR, for a tree whose BuildFeatures
+# takes it: the libraw build feature (the RAW translator), and libraw25 in the
+# image.
+if [[ $ARCH != riscv64 ]] \
+		&& grep -qF HAIKU_LIBRAW_PACKAGES_DIR "$HAIKU_SOURCE/build/jam/BuildFeatures"; then
+	for name in libraw25 libraw25_devel; do
+		file=$(ls "$pool/$name"-[0-9]*-"$ARCH".hpkg 2>/dev/null | head -n 1 || true)
+		[[ -n $file ]] || die "no $name package in $pool (deps/recipes/libraw.sh)"
+		cp "$file" "$WORK/libraw/"
+		[[ $name == *_devel ]] || cp "$file" "$WORK/packages/"
+	done
+fi
 if [[ $ARCH == x86_64 ]]; then
 	# The applications' x86_64 requirements that the build system's HaikuPorts
 	# list lacks (the others come with AddHaikuImageSystemPackages), and what
@@ -719,6 +738,7 @@ fi
 		echo "HAIKU_ARM64_OPENSSL_PACKAGE = $openssl ;"
 	fi
 	[[ -z $(ls "$WORK/ffmpeg") ]] || echo "HAIKU_ARM64_FFMPEG_PACKAGES_DIR = $WORK/ffmpeg ;"
+	[[ -z $(ls "$WORK/libraw") ]] || echo "HAIKU_LIBRAW_PACKAGES_DIR = $WORK/libraw ;"
 	[[ -z $(ls "$WORK/mupdf") ]] || echo "HAIKU_MUPDF_PACKAGES_DIR = $WORK/mupdf ;"
 	[[ -z $(ls "$WORK/libs") ]] || echo "AIROS_CI_LIBS = $WORK/libs ;"
 	[[ -z $(ls "$WORK/egl") ]] || echo "AIROS_CI_EGL = $WORK/egl ;"

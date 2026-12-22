@@ -45,13 +45,15 @@ if [[ $ARCH == arm64 ]]; then
 	# program, haiku#342); libffi, python312 and postgresql18 (python3.12 and
 	# PostgreSQL's client) for pgAdmin 4; and the picture libraries of the
 	# translators x86_64 has (libjpeg_turbo, libwebp, tiff, jasper, libavif and
-	# libicns, with openjpeg, dav1d and libaom).
+	# libicns, with openjpeg, dav1d and libaom), and libraw, the RAW
+	# translator's, which x86_64 builds too.
 	ORDER=(openssl nghttp2 nghttp3 ngtcp2 curl sqlite libiconv taglib pcre2 scintilla lexilla x264 x265 svt_av1 libvpx lame
 		rock5_ffmpeg wpa_supplicant fluidlite libpng libjpeg_turbo libwebp tiff jasper openjpeg dav1d libaom libavif libicns
-		freetype harfbuzz nodejs22 libedit openssh nano git icu74 ncurses6 bison libffi python312 postgresql18)
+		libraw freetype harfbuzz nodejs22 libedit openssh nano git icu74 ncurses6 bison libffi python312 postgresql18)
 else
-	# and curl with HTTP/3 in place of HaikuPorts' (deps/recipes/curl.sh)
-	ORDER=(haikuports nghttp3 ngtcp2 curl)
+	# and curl with HTTP/3 in place of HaikuPorts' (deps/recipes/curl.sh), and
+	# a current LibRaw for the RAW translator (libraw.sh)
+	ORDER=(haikuports nghttp3 ngtcp2 curl libraw)
 fi
 RECIPES=("${@:-${ORDER[@]}}")
 WORKDIR=$AIROS_WORK/deps-$ARCH

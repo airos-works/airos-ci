@@ -164,6 +164,11 @@ engine for stock Haiku carries every library it needs that the image lacks
   as `curl`, with HaikuPorts' curl's provides and what it links besides
   (libpsl, libssh2), and takes its place in the image (the tree's CI
   `UserBuildConfig`); on arm64 it is `airos_curl`.
+- LibRaw 0.22.3 on both architectures (`deps/recipes/libraw.sh`), as
+  `libraw25`, for Haiku's RAW translator, which is built against it through
+  `HAIKU_LIBRAW_PACKAGES_DIR`: the build system's HaikuPorts list pins 0.20.2
+  of 2020, which does not know newer cameras, and arm64's repository has none.
+  Programs that need another ABI (`libraw24`) get HaikuPorts' beside it.
 - arm64: libraries built from the airos-works forks or releases (`airos_*`
   packages: OpenSSL 3.5, curl, nghttp2, SQLite, TagLib, PCRE2, Scintilla,
   Lexilla),
