@@ -243,10 +243,11 @@ jobs:
   # The main build server takes what its image and application builds read.
   # Also after a build that failed part way: an architecture built before the
   # failure is in the Summit server's pool, and take-packages.sh leaves alone
-  # what the pool here already has.
+  # what the pool here already has. Not from another branch than the published
+  # one: the images would get a test build's packages.
   pool:
     needs: build
-    if: ${{ !cancelled() && (!inputs.extension-handshake || needs.build.outputs.handshake == 'success') }}
+    if: ${{ !cancelled() && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch) && (!inputs.extension-handshake || needs.build.outputs.handshake == 'success') }}
     runs-on: [self-hosted, airos-build]
     timeout-minutes: 60
     steps:
