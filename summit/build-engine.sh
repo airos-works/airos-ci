@@ -267,8 +267,8 @@ mkdir -p "$B"
 echo "$COMPILER" > "$B/compiler"
 if [[ $COMPILER == clang ]]; then
 	# build-deps.sh's toolchain file with Clang in it: the SDK's GCC gives the
-	# C++ library, the start files and libgcc_s (what the specs file does for
-	# GCC, -shared-libgcc does here).
+	# C++ library, the start files and libgcc_s (GCC needs the specs file for
+	# the shared one, Clang links it for Haiku by itself).
 	# ThinLTO as for Linux and Android (Summit's tools/linux/build-engine.sh):
 	# lld generates the code, in parallel (about 30 GB from scratch with 16
 	# jobs), its cache keeps that of unchanged modules, and functions the
@@ -280,7 +280,7 @@ if [[ $COMPILER == clang ]]; then
 		-e "s#^set(CMAKE_CXX_COMPILER .*#set(CMAKE_CXX_COMPILER $(command -v "clang++-$CLANG"))#" \
 		-e "s#^set(CMAKE_AR .*#set(CMAKE_AR $(command -v "llvm-ar-$CLANG") CACHE FILEPATH \"\")#" \
 		-e "s#^set(CMAKE_RANLIB .*#set(CMAKE_RANLIB $(command -v "llvm-ranlib-$CLANG") CACHE FILEPATH \"\")#" \
-		-e "s#-specs=$UNWIND_SPECS#-fuse-ld=lld -shared-libgcc#" "$TC" > "$clang_tc.new"
+		-e "s#-specs=$UNWIND_SPECS#-fuse-ld=lld#" "$TC" > "$clang_tc.new"
 	cat >> "$clang_tc.new" <<EOF
 set(CMAKE_C_COMPILER_TARGET $TRIPLET)
 set(CMAKE_CXX_COMPILER_TARGET $TRIPLET)
