@@ -23,6 +23,13 @@
 # scratch index, and checking it out rewrites only the files that differ from
 # the last build's, so ninja rebuilds only what the change reaches.
 #
+# Compiler: the SDK's GCC, or Clang and lld with ThinLTO where Summit's
+# engine/pgo.json says "compiler": "clang" for this SDK (summit#776: +6 % in
+# Speedometer 3.1 on the X399). The compiler belongs to the profile: GCC's
+# counters and Clang's .profdata do not work for each other. The libraries
+# (summit/build-deps.sh) and the browser stay with GCC; both use its libstdc++
+# and libgcc_s.
+#
 # ENGINE_JOBS: compile jobs (default: one per 3.5 GB of the memory available
 # when the build starts, at least 4, at most nproc; WebCore's unified sources
 # take about 2 GB each, and the build server runs other builds, VMs and test
@@ -175,6 +182,30 @@ stale_cache() {
 	done < <(sed -n "s#^[A-Za-z0-9_-]*:\(FILEPATH\|PATH\)=\($SUMMIT_ROOT/.*\)#\2#p" "$B/CMakeCache.txt")
 	return 1
 }
+# The compiler and the profile engine/pgo.json names for this SDK.
+read -r COMPILER pgo_url pgo_sha < <(python3 - "$SUMMIT_DIR/engine/pgo.json" "$SDK_NAME" <<'PY'
+import json, os, sys
+path, sdk = sys.argv[1:3]
+entry = json.load(open(path)).get(sdk, {}) if os.path.exists(path) else {}
+print(entry.get("compiler", "gcc"), entry.get("url", ""), entry.get("sha256", ""))
+PY
+) || true
+pgo=${pgo_url:-}
+CLANG=${AIROS_CLANG:-20}
+case $COMPILER in
+	gcc) ;;
+	clang)
+		for tool in clang-$CLANG clang++-$CLANG ld.lld-$CLANG llvm-ar-$CLANG llvm-ranlib-$CLANG; do
+			command -v "$tool" > /dev/null || die "engine/pgo.json asks for Clang, and this server has no $tool"
+		done
+		;;
+	*) die "engine/pgo.json: unknown compiler $COMPILER for $SDK_NAME" ;;
+esac
+# Objects of the two compilers never mix (ThinLTO's are bitcode).
+if [[ -f $B/CMakeCache.txt && $(cat "$B/compiler" 2>/dev/null || echo gcc) != "$COMPILER" ]]; then
+	echo "the engine is built with $COMPILER now: starting $B again"
+	rm -rf "$B"
+fi
 if stale_cache; then
 	echo "configuring afresh"
 	rm -f "$B/CMakeCache.txt"
@@ -201,29 +232,30 @@ options+=(-DSUMMIT_PROFILE_GENERATE=)
 pgo_dir=
 pgo_info=null
 note "Summit SDK $SDK_NAME: $HAIKU_REVISION ($HAIKU_SHA)"
-pgo=$(python3 - "$SUMMIT_DIR/engine/pgo.json" "$SDK_NAME" <<'PY'
-import json, os, sys
-path, sdk = sys.argv[1:3]
-if os.path.exists(path):
-    entry = json.load(open(path)).get(sdk)
-    if entry:
-        print(entry["url"], entry["sha256"])
-PY
-)
 if [[ -n $pgo ]]; then
-	read -r pgo_url pgo_sha <<< "$pgo"
 	pgo_dir=$AIROS_CACHE/summit-pgo/$pgo_sha
 	if [[ ! -f $pgo_dir/.complete ]]; then
 		rm -rf "$pgo_dir" && mkdir -p "$pgo_dir"
-		curl -fsSL "$pgo_url" -o "$pgo_dir.tar.zst" || die "cannot fetch the PGO profile $pgo_url"
-		echo "$pgo_sha  $pgo_dir.tar.zst" | sha256sum -c --quiet - || die "PGO profile $pgo_url: wrong sha256"
-		tar --zstd -xf "$pgo_dir.tar.zst" -C "$pgo_dir" && rm -f "$pgo_dir.tar.zst"
+		curl -fsSL "$pgo_url" -o "$pgo_dir.zst" || die "cannot fetch the PGO profile $pgo_url"
+		echo "$pgo_sha  $pgo_dir.zst" | sha256sum -c --quiet - || die "PGO profile $pgo_url: wrong sha256"
+		if [[ $COMPILER == clang ]]; then
+			zstd -q -d "$pgo_dir.zst" -o "$pgo_dir/engine.profdata" || die "cannot unpack the PGO profile $pgo_url"
+		else
+			tar --zstd -xf "$pgo_dir.zst" -C "$pgo_dir" || die "cannot unpack the PGO profile $pgo_url"
+		fi
+		rm -f "$pgo_dir.zst"
 		touch "$pgo_dir/.complete"
 	fi
-	pgo_count=$(find "$pgo_dir" -type f -name '*.gcda' | wc -l)
-	note "PGO profile $(basename "$pgo_url"): sha256=$pgo_sha ($pgo_count counter files)"
-	pgo_info=$(printf '{"sha256": "%s", "counter_files": %d}' "$pgo_sha" "$pgo_count")
-	options+=(-DSUMMIT_PROFILE_USE="$pgo_dir")
+	if [[ $COMPILER == clang ]]; then
+		note "PGO profile $(basename "$pgo_url"): sha256=$pgo_sha"
+		pgo_info=$(printf '{"sha256": "%s"}' "$pgo_sha")
+		options+=(-DSUMMIT_PROFILE_USE="$pgo_dir/engine.profdata")
+	else
+		pgo_count=$(find "$pgo_dir" -type f -name '*.gcda' | wc -l)
+		note "PGO profile $(basename "$pgo_url"): sha256=$pgo_sha ($pgo_count counter files)"
+		pgo_info=$(printf '{"sha256": "%s", "counter_files": %d}' "$pgo_sha" "$pgo_count")
+		options+=(-DSUMMIT_PROFILE_USE="$pgo_dir")
+	fi
 else
 	note "No PGO profile for $SDK_NAME"
 	options+=(-DSUMMIT_PROFILE_USE=)
@@ -232,6 +264,35 @@ fi
 # init cache turns ENABLE_WEBGPU on.
 [[ ! -f $P/dawn/include/webgpu/webgpu_cpp.h ]] || options+=(-DDAWN_INSTALL_DIR="$P/dawn")
 mkdir -p "$B"
+echo "$COMPILER" > "$B/compiler"
+if [[ $COMPILER == clang ]]; then
+	# build-deps.sh's toolchain file with Clang in it: the SDK's GCC gives the
+	# C++ library, the start files and libgcc_s (what the specs file does for
+	# GCC, -shared-libgcc does here).
+	# ThinLTO as for Linux and Android (Summit's tools/linux/build-engine.sh):
+	# lld generates the code, in parallel (about 30 GB from scratch with 16
+	# jobs), its cache keeps that of unchanged modules, and functions the
+	# profile never saw run lie apart from the hot ones.
+	clang_tc=$B/toolchain-clang.cmake
+	sed -e "s#^set(CMAKE_C_COMPILER .*#set(CMAKE_C_COMPILER $(command -v "clang-$CLANG"))#" \
+		-e "s#^set(CMAKE_CXX_COMPILER .*#set(CMAKE_CXX_COMPILER $(command -v "clang++-$CLANG"))#" \
+		-e "s#^set(CMAKE_AR .*#set(CMAKE_AR $(command -v "llvm-ar-$CLANG") CACHE FILEPATH \"\")#" \
+		-e "s#^set(CMAKE_RANLIB .*#set(CMAKE_RANLIB $(command -v "llvm-ranlib-$CLANG") CACHE FILEPATH \"\")#" \
+		-e "s#-specs=$UNWIND_SPECS#-fuse-ld=lld -shared-libgcc#" "$TC" > "$clang_tc.new"
+	cat >> "$clang_tc.new" <<EOF
+set(CMAKE_C_COMPILER_TARGET $TRIPLET)
+set(CMAKE_CXX_COMPILER_TARGET $TRIPLET)
+string(APPEND CMAKE_C_FLAGS_INIT " --gcc-toolchain=$SUMMIT_ROOT/cross-tools -fomit-frame-pointer")
+string(APPEND CMAKE_CXX_FLAGS_INIT " --gcc-toolchain=$SUMMIT_ROOT/cross-tools -fomit-frame-pointer")
+string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -Wl,--thinlto-jobs=16,--thinlto-cache-dir=$B/thinlto-cache")
+string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -Wl,--thinlto-cache-policy=prune_after=168h:cache_size_bytes=20g")
+string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -Wl,-mllvm,-split-machine-functions -Wl,-z,keep-text-section-prefix")
+EOF
+	! grep -q -e "-specs=" "$clang_tc.new" || die "$TC: Clang takes no specs file"
+	cmp -s "$clang_tc.new" "$clang_tc" && rm "$clang_tc.new" || mv "$clang_tc.new" "$clang_tc"
+	TC=$clang_tc
+	options+=(-DLTO_MODE=thin)
+fi
 # Line tables (-g1) for crash reports: the packages are stripped, and
 # apps/store-symbols.py keeps them per build. _FORTIFY_SOURCE where the SDK's
 # libroot has the checking functions (summit/hardening.sh; the init cache
@@ -244,7 +305,7 @@ cmake -DSUMMIT_DEBUG_LINES=ON -DSUMMIT_FORTIFY_SOURCE="$SUMMIT_FORTIFY_SOURCE" -
 grep -E "^-- (Enabled|  ENABLE_WEB_RTC|  USE_SKIA|  ENABLE_WEBGL )" "$B/configure.log" | head -10 || true
 # How much of WebCore and JavaScriptCore the profile covers, by hot source
 # group (Summit #280): a profile from another engine revision or SDK shows here.
-[[ -z $pgo_dir ]] || python3 "$(dirname "$0")/pgo-coverage.py" "$B" "$pgo_dir" || note "PGO coverage unavailable"
+[[ -z $pgo_dir || $COMPILER == clang ]] || python3 "$(dirname "$0")/pgo-coverage.py" "$B" "$pgo_dir" || note "PGO coverage unavailable"
 
 note "build ($JOBS jobs)"
 # One big engine build at a time on the host: each takes about all of its
@@ -271,6 +332,7 @@ cat > "$B/engine.json" <<EOF
  "summit": "$summit_commit",
  "haiku": "$HAIKU_REVISION",
  "sdk": {"name": "$SDK_NAME", "haiku_sha": "$HAIKU_SHA"},
+ "compiler": "$COMPILER",
  "pgo": $pgo_info,
  "target": "${AIROS_TARGET:-airos}",
  "arch": "$ARCH"
