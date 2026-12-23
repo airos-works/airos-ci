@@ -273,6 +273,8 @@ if [[ $COMPILER == clang ]]; then
 	# lld generates the code, in parallel (about 30 GB from scratch with 16
 	# jobs), its cache keeps that of unchanged modules, and functions the
 	# profile never saw run lie apart from the hot ones.
+	# Frame pointers, as GCC has them for Haiku: Summit's crash reports, the
+	# Debugger and "profile" walk the stack by them.
 	clang_tc=$B/toolchain-clang.cmake
 	sed -e "s#^set(CMAKE_C_COMPILER .*#set(CMAKE_C_COMPILER $(command -v "clang-$CLANG"))#" \
 		-e "s#^set(CMAKE_CXX_COMPILER .*#set(CMAKE_CXX_COMPILER $(command -v "clang++-$CLANG"))#" \
@@ -282,8 +284,8 @@ if [[ $COMPILER == clang ]]; then
 	cat >> "$clang_tc.new" <<EOF
 set(CMAKE_C_COMPILER_TARGET $TRIPLET)
 set(CMAKE_CXX_COMPILER_TARGET $TRIPLET)
-string(APPEND CMAKE_C_FLAGS_INIT " --gcc-toolchain=$SUMMIT_ROOT/cross-tools -fomit-frame-pointer")
-string(APPEND CMAKE_CXX_FLAGS_INIT " --gcc-toolchain=$SUMMIT_ROOT/cross-tools -fomit-frame-pointer")
+string(APPEND CMAKE_C_FLAGS_INIT " --gcc-toolchain=$SUMMIT_ROOT/cross-tools -fno-omit-frame-pointer -momit-leaf-frame-pointer")
+string(APPEND CMAKE_CXX_FLAGS_INIT " --gcc-toolchain=$SUMMIT_ROOT/cross-tools -fno-omit-frame-pointer -momit-leaf-frame-pointer")
 string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -Wl,--thinlto-jobs=16,--thinlto-cache-dir=$B/thinlto-cache")
 string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -Wl,--thinlto-cache-policy=prune_after=168h:cache_size_bytes=20g")
 string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -Wl,-mllvm,-split-machine-functions -Wl,-z,keep-text-section-prefix")
