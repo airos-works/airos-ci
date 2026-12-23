@@ -1,5 +1,5 @@
 {
-  "msga": {"repository": "https://github.com/airos-works/msga.git", "commit": "f5a93a7e1c7f3e569158c140d2f6a1a55e7065f3", "branch": "airos", "binary": "MSGA"},
+  "msga": {"repository": "https://github.com/airos-works/msga.git", "commit": "80c985ffb4500c45dd3ddbae27da0b1098ad34ea", "branch": "airos", "binary": "MSGA"},
   "wordcraft": {"repository": "https://github.com/airos-works/wordcraft.git", "commit": "b197f10725305a7d2e21256054b908cf621a34d2", "binary": "WordCraft"},
   "gridcraft": {"repository": "https://github.com/airos-works/gridcraft.git", "commit": "db57388e41435df149046dfa6cc9c20b6708d24d", "binary": "GridCraft"},
   "deckcraft": {"repository": "https://github.com/airos-works/deckcraft.git", "commit": "15766f9b499e024fcb1f6ea7a53f57ef16eb297a", "binary": "DeckCraft"},

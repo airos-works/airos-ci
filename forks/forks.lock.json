@@ -165,7 +165,7 @@
     "base": "v1.7.0",
     "base_commit": "faa23f21fc677af5792825dc30cb1ccef4bf33a6",
     "branch": "airos-1.7.0",
-    "commit": "1f94edd524688c29daf17dafea5eb6699f680812",
+    "commit": "ff04b5c4836a97b0382b2c1559cfd68a45bf7cc0",
     "repo": "libglvnd",
     "upstream": "https://github.com/NVIDIA/libglvnd.git",
     "url": "https://github.com/airos-works/libglvnd.git"
@@ -282,7 +282,7 @@
     "base": null,
     "base_commit": null,
     "branch": "airos-22.0.5-hgl",
-    "commit": "2e046a91f8fccc8cf18f43d43171451febc5b395",
+    "commit": "0ff9b33ab608b621841b95697ed18c40f8425876",
     "repo": "mesa",
     "upstream": null,
     "url": "https://github.com/airos-works/mesa.git"
@@ -479,8 +479,8 @@
   "wayland-server": {
     "base": "0364da32d1bf9917ce48d42025682d49e8bfd204",
     "base_commit": "0364da32d1bf9917ce48d42025682d49e8bfd204",
-    "branch": "vk-followups",
-    "commit": "9fbfb8c09b25956cf35ad89b3fd0788c7c8b2f42",
+    "branch": "airos",
+    "commit": "8fcb8e8f0be0d27ed821042b25818dd42125e557",
     "repo": "wayland-server",
     "upstream": "https://github.com/X547/wayland-server.git",
     "url": "https://github.com/airos-works/wayland-server.git"
