@@ -110,6 +110,9 @@ CACERT_SHA256=427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
 # versioned symbols (OPENSSL_4.0.0), which Haiku's target lacks: the
 # runtime_loader binds a versioned reference only to that version, so the
 # engine's references never land in a system OpenSSL 3 loaded beside it.
+# Also in it, until 4.0.5 (due 26 January 2027), from upstream's openssl-4.0
+# branch: 14ee9c797209 (CVE-2026-121481, EVP_EncodeBlock) and a1e718ca936e
+# (CVE-2026-120664, RFC 3779 extensions). Drop both with the new version.
 OPENSSL4_URL=https://github.com/openssl/openssl/releases/download/openssl-4.0.4/openssl-4.0.4.tar.gz
 OPENSSL4_SHA256=88224ea8adb1e1802465e2c9095decc7ab8b44b55b9bcf734745bfc2acfa4cd2
 OPENSSL4_PATCHES=$AIROS_CI/summit/patches/openssl-4.0.4.patchset
