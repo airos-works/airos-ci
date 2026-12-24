@@ -2,7 +2,10 @@
 # interface), HTTP/2 (nghttp2), OpenSSL and zlib, and the CA bundle of
 # HaikuPorts' ca_root_certificates package; the release (the Haiku
 # SOCK_NONBLOCK change of airos-works/curl airos-8.10.1 is no longer needed:
-# the kernel has done it since September).
+# the kernel has done it since September), with one patch
+# (patches/curl-8.24.0-monotonic.patch): the clock never goes back. Haiku's
+# can differ between CPUs, and ngtcp2 stops the process then (summit#974,
+# haiku#418). Summit's own curl (summit/build-deps.sh) takes it too.
 #
 # arm64: the image's libcurl, packaged as airos_curl.
 # x86_64: in place of HaikuPorts' curl, whose libcurl has no HTTP/3 (Summit
@@ -14,15 +17,20 @@
 VERSION=8.24.0
 SOURCE_URL=https://curl.se/download/curl-8.24.0.tar.xz
 SOURCE_SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
+STAMP_EXTRA="patches:$(sha256sum "$AIROS_CI/deps/recipes/patches/curl-8.24.0-monotonic.patch" | cut -c1-16)"
 SUMMARY="libcurl URL transfer library"
 COPYRIGHT="1996-2026 Daniel Stenberg and curl contributors"
 LICENSE="MIT"
+PKG_REVISION=2 # arm64; x86_64 below
 if [[ $ARCH == arm64 ]]; then
 	REQUIRES="openssl nghttp2 ngtcp2 nghttp3"
 else
 	NO_PACKAGE=1
 fi
-fetch_source() { fetch_tarball "$SOURCE_URL" "$SOURCE_SHA256"; }
+fetch_source() {
+	fetch_tarball "$SOURCE_URL" "$SOURCE_SHA256"
+	patch -s -d "$SRC" -p1 < "$AIROS_CI/deps/recipes/patches/curl-8.24.0-monotonic.patch"
+}
 build() {
 	local extra
 	if [[ $ARCH == x86_64 ]]; then
@@ -51,7 +59,7 @@ build() {
 	cp COPYING "$pkg/data/licenses/curl"
 	cat > "$pkg/.PackageInfo" <<INFO
 name			curl
-version			$VERSION-2
+version			$VERSION-3
 architecture	x86_64
 summary			"A client-side URL transfer utility"
 description		"curl $VERSION with HTTP/3 (ngtcp2, nghttp3), built by air/OS CI from $SOURCE_URL (sha256 $SOURCE_SHA256), with what HaikuPorts' curl links besides; it takes the place of HaikuPorts' curl, whose libcurl has no HTTP/3."

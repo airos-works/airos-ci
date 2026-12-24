@@ -1,0 +1,43 @@
+--- a/lib/curlx/timeval.c	2026-12-24 21:50:17.328162475 +1100
++++ b/lib/curlx/timeval.c	2026-12-24 21:50:17.350529038 +1100
+@@ -48,6 +48,30 @@
+ #elif defined(HAVE_CLOCK_GETTIME_MONOTONIC) || \
+   defined(HAVE_CLOCK_GETTIME_MONOTONIC_RAW)
+ 
++#ifdef __HAIKU__
++/*
++ * Haiku reads the CPU's cycle counter for its monotonic clock. Where the
++ * counters of two CPUs are not in step (seen in virtual machines, up to 2 ms),
++ * a thread that moves to another CPU sees the clock go back. ngtcp2 stops the
++ * program when a connection's time does. Never return less than the latest
++ * time this process was given.
++ */
++static void never_go_back(struct curltime *pnow)
++{
++  static int64_t latest;
++  int64_t now = ((int64_t)pnow->tv_sec * 1000000) + pnow->tv_usec;
++  int64_t last = __atomic_load_n(&latest, __ATOMIC_RELAXED);
++
++  while(now > last) {
++    if(__atomic_compare_exchange_n(&latest, &last, now, 1,
++                                   __ATOMIC_RELAXED, __ATOMIC_RELAXED))
++      return;
++  }
++  pnow->tv_sec = (time_t)(last / 1000000);
++  pnow->tv_usec = (int)(last % 1000000);
++}
++#endif
++
+ void curlx_pnow(struct curltime *pnow)
+ {
+   /*
+@@ -92,6 +116,9 @@
+     (clock_gettime(CLOCK_MONOTONIC, &tsnow) == 0)) {
+     pnow->tv_sec = tsnow.tv_sec;
+     pnow->tv_usec = (int)(tsnow.tv_nsec / 1000);
++#ifdef __HAIKU__
++    never_go_back(pnow);
++#endif
+   }
+   /*
+    * Even when the configure process has truly detected monotonic clock

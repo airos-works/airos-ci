@@ -564,9 +564,11 @@ r_ngtcp2() { # QUIC on OpenSSL 4's QUIC TLS interface (libngtcp2_crypto_ossl),
 	ln -sfn ../../include "$P/quic/develop/headers"
 	ln -sfn ../../lib "$P/quic/develop/lib"
 }
+CURL_PATCH=$AIROS_CI/deps/recipes/patches/curl-8.24.0-monotonic.patch
 r_libcurl() { # curl with HTTP/3 and Encrypted Client Hello on OpenSSL 4
 	tarball_source curl
 	cd _src
+	patch -s -p1 < "$CURL_PATCH"
 	# R1/beta6 reports O_NONBLOCK for a socket created with SOCK_NONBLOCK
 	# but recv() can still block. Use curl's explicit nonblocking setup.
 	# Otherwise a TLS connection closing during a list update can keep
@@ -622,7 +624,10 @@ for name in "${ORDER[@]}"; do
 	elif [[ $name == openssl4 ]]; then
 		FORK_COMMIT=own-$(printf '%s %s' "$OPENSSL4_URL" "$OPENSSL4_SHA256" | cat - "$OPENSSL4_PATCHES" \
 			"$AIROS_CI/summit/patches/openssl-stock-haiku-armcap.patch" | sha256sum | cut -c1-16)
-	elif [[ $name == nghttp3 || $name == ngtcp2 || $name == libcurl ]]; then
+	elif [[ $name == libcurl ]]; then
+		# the image's recipe and its patch
+		FORK_COMMIT=own-$(cat "$AIROS_CI/deps/recipes/curl.sh" "$CURL_PATCH" | sha256sum | cut -c1-16)
+	elif [[ $name == nghttp3 || $name == ngtcp2 ]]; then
 		# the image's recipe: its version and tarball
 		FORK_COMMIT=own-$(sha256sum < "$AIROS_CI/deps/recipes/${name#lib}.sh" | cut -c1-16)
 	elif [[ $name == openssl ]] && ((OWN_OPENSSL)); then
