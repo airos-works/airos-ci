@@ -8,12 +8,25 @@ such as "lib:libcurl >= 4.8.0" and "lib:libscintilla >= 5.3.4", from the
 provides of the packages the SDK was made from (PACKAGES_DIR). Libraries
 that no package there has, or that a --skip DIR holds (the program's own,
 carried in its package or its engine's, even when the release has a library
-of that soname too), are left out.
+of that soname too), are left out. Where MINIMUM names a newer version than
+the packages have, that one is required: installing or updating the program
+then brings the library's update from the repository.
 """
 import os
 import re
 import subprocess
 import sys
+
+# HaikuPorts has these; an installation may still have an older one.
+MINIMUM = {
+    "lib:libbrotlicommon": "1.2.1",
+    "lib:libbrotlidec": "1.2.1",
+    "lib:libbrotlienc": "1.2.1",
+}
+
+
+def newest(*versions):
+    return max(versions, key=lambda version: [int(part) for part in re.findall(r"\d+", version)])
 
 
 def run(*args):
@@ -56,7 +69,7 @@ def main():
         key = stem.replace("-", "_")
         for name, version in provides[package]:
             if name.replace("-", "_") == key:
-                requires.add(f"{name} >= {version}")
+                requires.add(f"{name} >= {newest(version, MINIMUM.get(name, version))}")
                 break
         else:
             requires.add(f"{package} >= {versions[package]}")
