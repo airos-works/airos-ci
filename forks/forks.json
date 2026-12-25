@@ -562,12 +562,12 @@
       "wave": 4,
       "create": "fork",
       "github": "GNOME/libxml2",
-      "base": "v2.14.5",
-      "branch": "airos-v2.14.5",
+      "base": "v2.14.6",
+      "branch": "airos-v2.14.6",
       "patches": [
         {
-          "tarball": "https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.5.tar.xz",
-          "sha256": "03d006f3537616833c16c53addcdc32a0eb20e55443cba4038307e3fa7d8d44b",
+          "tarball": "https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.6.tar.xz",
+          "sha256": "7ce458a0affeb83f0b55f1f4f9e0e55735dbfc1a9de124ee86fb4a66b597203a",
           "strip": 1,
           "into": ".",
           "message": "Release tarball contents (with the generated build files the release ships)"
@@ -580,12 +580,12 @@
       "wave": 4,
       "create": "fork",
       "github": "GNOME/libxslt",
-      "base": "v1.1.43",
-      "branch": "airos-v1.1.43",
+      "base": "v1.1.45",
+      "branch": "airos-v1.1.45",
       "patches": [
         {
-          "tarball": "https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.43.tar.xz",
-          "sha256": "5a3d6b383ca5afc235b171118e90f5ff6aa27e9fea3303065231a6d403f0183a",
+          "tarball": "https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.45.tar.xz",
+          "sha256": "9acfe68419c4d06a45c550321b3212762d92f41465062ca4ea19e632ee5d216e",
           "strip": 1,
           "into": ".",
           "message": "Release tarball contents (with the generated build files the release ships)"

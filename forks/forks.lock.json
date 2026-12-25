@@ -216,19 +216,19 @@
     "url": "https://github.com/airos-works/libwebp.git"
   },
   "libxml2": {
-    "base": "v2.14.5",
-    "base_commit": "74f3154320df8950eceae4951975cc9dfc3a254d",
-    "branch": "airos-v2.14.5",
-    "commit": "75eaf025138dc1cfc1c23b446a53c66bf2f39865",
+    "base": "v2.14.6",
+    "base_commit": "d23960a130c5bb82779c9405fbbf85e65fb3c57c",
+    "branch": "airos-v2.14.6",
+    "commit": "911fa0472d4e4dd7b8a7a6917a9ca6615f4c8197",
     "repo": "libxml2",
     "upstream": "https://github.com/GNOME/libxml2.git",
     "url": "https://github.com/airos-works/libxml2.git"
   },
   "libxslt": {
-    "base": "v1.1.43",
-    "base_commit": "71be7a32637760d769b193d95e0c745ecb86b679",
-    "branch": "airos-v1.1.43",
-    "commit": "0311bde957f6ded09b5d13ab353008bf92fcc970",
+    "base": "v1.1.45",
+    "base_commit": "35323d6a15f6e63c9919ddbc0abe64c90a0dd88a",
+    "branch": "airos-v1.1.45",
+    "commit": "e084bf911c57eb88ec1202185939bae133829276",
     "repo": "libxslt",
     "upstream": "https://github.com/GNOME/libxslt.git",
     "url": "https://github.com/airos-works/libxslt.git"

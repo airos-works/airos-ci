@@ -32,7 +32,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 CI_ROOT = os.path.dirname(HERE)
 OWNER = os.environ.get("GITHUB_OWNER", "airos-works")
-TRAILER = "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+TRAILER = "\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 
 
 def run(cmd, cwd=None, check=True, capture=False, env=None, input=None):
