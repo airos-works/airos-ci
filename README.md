@@ -506,9 +506,11 @@ days, also those of an architecture that was built before the run failed.
 copy of a virtual machine (Summit's `tools/haiku-vm/test-extension-handshake.py`).
 The air/OS one, `/data1/airos/summit-vm-airos`, is made from the newest
 published image (`tools/haiku-vm/airos-vm.sh`), because the packages require at
-least the Haiku revision of their SDK: when no image of that revision or a
-later one is published yet, they cannot be installed and the check fails
-(`summit/check-image.sh`, which also warns at the start of the run).
+least the Haiku revision of their SDK. When no image of that revision or a
+later one is published, `summit/check-image.sh` warns at the start of the run,
+and the disposable copy of the machine gets the SDK's own `haiku.hpkg` for the
+check. The release is published then too; its text and the website name the
+revision it needs.
 There the published release is installed first and used, then updated: the
 profile must keep a site's data and its extension, and Summit must quit and
 start again. The stock Haiku one is `/data1/airos/summit-pgo/vm`.

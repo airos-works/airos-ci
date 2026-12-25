@@ -145,7 +145,7 @@ jobs:
           git -C "$ci" log --oneline -1
           echo "AIROS_CI=$ci" >> "$GITHUB_ENV"
 
-      # Hours before the check that would fail for it.
+      # An SDK newer than every image: said at once, not after hours.
       - name: Compare the newest air/OS image with the SDK
         if: inputs.extension-handshake
         env:
@@ -202,14 +202,15 @@ jobs:
           fi
 
       # The packages need at least the revision of the SDK they were built
-      # with, so the machine follows the published images.
+      # with, so the machine follows the published images; when no image is
+      # that new, its disposable copy gets the SDK's own Haiku.
       - name: Get the newest air/OS image
         if: inputs.extension-handshake
         timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          "$AIROS_CI/summit/check-image.sh" --require
+          "$AIROS_CI/summit/check-image.sh" "$RUNNER_TEMP/packages.txt"
           . /data1/airos/sdk/x86_64/env.sh
           BFS_SHELL=$TOOLS/bfs_shell/bfs_shell tools/haiku-vm/airos-vm.sh /data1/airos/summit-vm-airos
 
@@ -222,10 +223,16 @@ jobs:
         env:
           BEFORE: ${{ runner.temp }}/before
         run: |
-          update=()
-          [[ ! -d $BEFORE ]] || update=(--before "$BEFORE")
+          options=()
+          if [[ -n ${CHECK_HAIKU:-} ]]; then
+            options+=(--haiku "$CHECK_HAIKU")
+            TOOLS=$(. /data1/airos/sdk/x86_64/env.sh && echo "$TOOLS")
+            export TOOLS
+          fi
+          export TMPDIR=$RUNNER_TEMP # a copy of the machine's disk with --haiku
+          [[ ! -d $BEFORE ]] || options+=(--before "$BEFORE")
           python3 -u tools/haiku-vm/test-extension-handshake.py \
-            /data1/airos/summit-vm-airos "$RUNNER_TEMP/packages.txt" "${update[@]}"
+            /data1/airos/summit-vm-airos "$RUNNER_TEMP/packages.txt" "${options[@]}"
 
       - name: Published already
         id: published

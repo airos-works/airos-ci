@@ -9,6 +9,8 @@
 #   $AIROS_SDK/ARCH/sysroot    boot/system with haiku + haiku_devel, the build
 #                              packages (gcc_syslibs, zlib, ...), the private
 #                              headers and libshared.a / liblocalestub.a
+#   $AIROS_SDK/ARCH/haiku.hpkg   the haiku package itself, and haiku.hpkg.sha256: Summit's
+#                              packages are checked on it when no published image is as new
 #   $AIROS_SDK/ARCH/revision   the haiku revision (hrev...-g<sha>) it was built from
 #
 # The Haiku build directory is $AIROS_BUILD/haiku-ARCH, using the source
@@ -198,6 +200,8 @@ assemble_sdk() {
 	local package=$BUILD/objects/linux/$(uname -m)/release/tools/package/package
 	"$package" extract -C "$root" "$pkgdir/haiku.hpkg"
 	"$package" extract -C "$root" "$pkgdir/haiku_devel.hpkg"
+	cp "$pkgdir/haiku.hpkg" "$new/haiku.hpkg"
+	(cd "$new" && sha256sum haiku.hpkg > haiku.hpkg.sha256)
 	# The build packages the Haiku build links against (gcc_syslibs, zlib, ...).
 	local dir
 	for dir in "$BUILD"/build_packages/*; do

@@ -44,7 +44,14 @@ if [[ $TARGET == airos ]]; then
 	revision_x86=$(cat "$AIROS_SDK/x86_64/revision" 2>/dev/null || echo unknown)
 	revision_arm=$(cat "$AIROS_SDK/arm64/revision" 2>/dev/null || echo unknown)
 	SDK_TEXT="Haiku SDK: x86_64 $revision_x86, arm64 $revision_arm."
-	INSTALL_TEXT='Install on air/OS or Haiku with `pkgman install <file>`, or copy the file into `/boot/system/packages`.'
+	INSTALL_TEXT='Install on air/OS or Haiku with `pkgman install <file>`.'
+	# Packages that require a revision of the system (Summit's: its SDK's) are
+	# refused by an older one. The website reads this line (its sync.py).
+	needs=$(for package in "$@"; do
+		tool=$(. "$AIROS_SDK/x86_64/env.sh" 2>/dev/null && echo "$TOOLS/package/package") || true
+		[[ ! -x $tool ]] || "$tool" list -i "$package" | sed -n 's/^[[:space:]]*requires: haiku *>= *[^ ]*\(hrev[0-9_]*\).*/\1/p'
+	done | sort -V | tail -n 1)
+	[[ -z $needs ]] || SDK_TEXT+=" Needs air/OS $needs or newer: if yours is older, update it first with the System Updater app."
 else
 	TAG=latest-haiku
 	SECTION=haiku-builds
@@ -147,7 +154,7 @@ for line in assets.splitlines():
 rows.sort()
 if target == 'airos':
     heading = '## Latest builds'
-    install = ('Install with `pkgman install <file>`, or copy the file into `/boot/system/packages`. '
+    install = ('Install with `pkgman install <file>`. '
                + sdk_text)
 else:
     heading = '## Latest Haiku builds'
