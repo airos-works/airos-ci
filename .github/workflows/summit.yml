@@ -11,27 +11,32 @@
 # into the air/OS package pool for the images, the engine into the prefix of
 # the applications that link it, and the symbols (summit/take-packages.sh).
 #
-# Then the same for stock Haiku releases (haiku-releases, for each of
-# haiku-architectures; arm64 Haiku has no release, and its r1beta6 SDK is a
-# pinned arm64 nightly): against the release's own SDK, in trees of their
-# own, never into the air/OS pool; published as the rolling "latest-haiku"
-# release and the README's "Latest Haiku builds" section. A failed Haiku
-# build does not hold back the air/OS packages; the Haiku packages are
-# published only when every architecture built, so the release never mixes
-# builds.
+# When air/OS is built, checked and published, a third job does the same for
+# stock Haiku releases (haiku-releases, for each of haiku-architectures; arm64
+# Haiku has no release, and its r1beta6 SDK is a pinned arm64 nightly):
+# against the release's own SDK, in trees of their own, never into the air/OS
+# pool; published as the rolling "latest-haiku" release and the README's
+# "Latest Haiku builds" section. So for some hours the air/OS release is newer
+# than the one for Haiku. Whatever fails there no longer changes what air/OS
+# got; the run is red all the same.
 #
-# With `website`, the build then brings the download page of Summit's website
-# up to the releases it published (summit/update-website.sh): publishing
-# recreates the rolling releases, so every link to the build before is dead
+# Each release is published only when every architecture of it built and its
+# x86_64 packages passed the check in a virtual machine, so it never mixes
+# builds. The packages stay with the run as artifacts, also when it failed.
+#
+# With `website`, each job then brings the download page of Summit's website
+# up to the release it published (summit/update-website.sh): publishing
+# recreates the rolling release, so every link to the build before is dead
 # from that moment, and the site's own schedule runs hours late.
 #
 # Both releases carry SHA256SUMS.minisig, signed with Summit's release key
 # (summit#410), which only this server has (/data2/signing, readable by the
 # runner's user alone; its README says what each key there is for).
 #
-# A scheduled (nightly) run of a commit the releases already carry only
-# refreshes the package pool, rebuilt against the current SDK, for the image
-# nightly: no new release, no README commit and no website update.
+# A scheduled (nightly) run of a commit a release already carries only
+# refreshes that release's packages in the pool, rebuilt against the current
+# SDK, for the image nightly: no new release, no README commit and no website
+# update.
 #
 # Called from airos-works/summit:
 #
@@ -76,7 +81,9 @@ on:
         type: string
         default: x86_64 arm64
       extension-handshake:
-        description: Require the extension handshake and privacy checks in the x86_64 R1/beta6 VM before publishing
+        description: >-
+          Require the extension handshake and privacy checks before publishing: of the air/OS packages in the
+          x86_64 air/OS VM, with an update of the published release, and of the stock Haiku ones in the R1/beta6 VM
         required: false
         type: boolean
         default: false
@@ -98,7 +105,9 @@ on:
 permissions:
   contents: write
 
-# One build at a time; a newer push replaces a queued one.
+# One run at a time, all of its jobs: the pool jobs take what the build server
+# made last, which must not be a newer run's unfinished packages. A newer push
+# replaces a queued one.
 concurrency:
   group: airos-summit-${{ github.repository }}
   cancel-in-progress: false
@@ -109,14 +118,16 @@ env:
   HAIKU_ARCHITECTURES: ${{ inputs.haiku-architectures }}
 
 jobs:
-  build:
+  airos:
+    name: air/OS
     runs-on: [self-hosted, airos-summit]
     timeout-minutes: 720
     outputs:
-      haiku: ${{ steps.haiku.outcome }}
-      handshake: ${{ steps.handshake.outcome }}
+      build: ${{ steps.build.outcome }}
+      check: ${{ steps.check.outcome }}
     steps:
-      - name: Check out ${{ github.repository }}
+      - &checkout
+        name: Check out ${{ github.repository }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # job.workflow_sha belongs to this reusable workflow. github.sha
@@ -134,7 +145,17 @@ jobs:
           git -C "$ci" log --oneline -1
           echo "AIROS_CI=$ci" >> "$GITHUB_ENV"
 
+      # Hours before the check that would fail for it.
+      - name: Compare the newest air/OS image with the SDK
+        if: inputs.extension-handshake
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ -z ${AIROS_SDK_FROM:-} ]] || "$AIROS_CI/summit/sync-sdk.sh" x86_64
+          "$AIROS_CI/summit/check-image.sh"
+
       - name: Build
+        id: build
         env:
           OUT_LIST: ${{ runner.temp }}/packages.txt
         run: |
@@ -150,44 +171,61 @@ jobs:
             echo "- \`$(basename "$package")\` ($(du -h "$package" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
           done < "$OUT_LIST"
 
-      - name: Build for stock Haiku
-        id: haiku
-        if: inputs.haiku-releases != ''
-        continue-on-error: true
-        run: |
-          echo "## Packages for stock Haiku" >> "$GITHUB_STEP_SUMMARY"
-          read -r -a releases <<< "$HAIKU_RELEASES"
-          read -r -a arches <<< "$HAIKU_ARCHITECTURES"
-          for release in "${releases[@]}"; do
-            list=$RUNNER_TEMP/packages-$release.txt
-            rm -f "$list"
-            for arch in "${arches[@]}"; do
-              echo "::group::$arch for Haiku $release"
-              AIROS_TARGET=$release OUT_LIST=$list \
-                "$AIROS_CI/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
-              echo "::endgroup::"
-            done
-            while read -r package; do
-              echo "- $release: \`$(basename "$package")\` ($(du -h "$package" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
-            done < "$list"
-          done
-
-      # Keep this separate from the optional Haiku build. A failed check
-      # stops both releases and the image package pool.
-      - name: Test the extension handshake and privacy defaults in Summit
-        id: handshake
-        if: inputs.extension-handshake
-        timeout-minutes: 12
-        run: |
-          python3 tools/haiku-vm/test-extension-handshake.py \
-            /data1/airos/summit-pgo/vm "$RUNNER_TEMP/packages-r1beta6.txt"
-
+      # Also when the build failed or was stopped: an architecture that was
+      # finished took hours. Publishing reads packages.txt, not this.
       - name: Keep the packages with the run
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: summit-packages
           path: ${{ runner.temp }}/out-*/*.hpkg
+          if-no-files-found: warn
           retention-days: 14
+
+      - name: Get the release before
+        if: inputs.extension-handshake
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ runner.temp }}/before
+        run: |
+          rm -rf "$BEFORE"
+          # Without a release (the first build, or one deleted while it was
+          # being replaced) there is nothing to update; other failures count.
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/latest" --jq 'map(select(.ref == "refs/tags/latest")) | length') == 0 ]]; then
+            echo "::warning title=No release before::The check runs without an update of the published packages."
+          else
+            gh release download latest -D "$BEFORE" -p 'summit-*-x86_64.hpkg' -p 'summit_webkit-*-x86_64.hpkg' -p SHA256SUMS
+            # GitHub wrote '.' for the '~' of the names: compare the sums alone.
+            (cd "$BEFORE" && sha256sum ./*.hpkg) | while read -r sum package; do
+              grep -q "^$sum " "$BEFORE/SHA256SUMS" || { echo "$package is not what SHA256SUMS lists" >&2; exit 1; }
+            done
+          fi
+
+      # The packages need at least the revision of the SDK they were built
+      # with, so the machine follows the published images.
+      - name: Get the newest air/OS image
+        if: inputs.extension-handshake
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$AIROS_CI/summit/check-image.sh" --require
+          . /data1/airos/sdk/x86_64/env.sh
+          BFS_SHELL=$TOOLS/bfs_shell/bfs_shell tools/haiku-vm/airos-vm.sh /data1/airos/summit-vm-airos
+
+      # A failed check stops the release, the image package pool and the
+      # stock Haiku job.
+      - name: Test an update, the extension handshake and privacy defaults on air/OS
+        id: check
+        if: inputs.extension-handshake
+        timeout-minutes: 25
+        env:
+          BEFORE: ${{ runner.temp }}/before
+        run: |
+          update=()
+          [[ ! -d $BEFORE ]] || update=(--before "$BEFORE")
+          python3 -u tools/haiku-vm/test-extension-handshake.py \
+            /data1/airos/summit-vm-airos "$RUNNER_TEMP/packages.txt" "${update[@]}"
 
       - name: Published already
         id: published
@@ -208,21 +246,9 @@ jobs:
           mapfile -t packages < "$RUNNER_TEMP/packages.txt"
           "$AIROS_CI/apps/publish.sh" "${packages[@]}"
 
-      - name: Publish the stock Haiku builds
-        if: steps.haiku.outcome == 'success' && steps.published.outputs.skip != '1' && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_MINISIGN_KEY: /data2/signing/summit-release.key
-        run: |
-          read -r -a releases <<< "$HAIKU_RELEASES"
-          for release in "${releases[@]}"; do
-            mapfile -t packages < "$RUNNER_TEMP/packages-$release.txt"
-            AIROS_TARGET=$release "$AIROS_CI/apps/publish.sh" "${packages[@]}"
-          done
-
       # The release was recreated, so the site's links to the build before are
-      # dead: also when publishing failed after that, or the stock Haiku build
-      # did. A failure here fails the run; the pool job runs all the same.
+      # dead: also when publishing failed after that. A failure here fails the
+      # run; the pool and stock Haiku jobs run all the same.
       - name: Update the website's download links
         if: ${{ !cancelled() && inputs.website != '' && steps.publish.outcome != 'skipped' }}
         env:
@@ -232,22 +258,15 @@ jobs:
         run: |
           "$AIROS_CI/summit/update-website.sh" "$WEBSITE"
 
-      # The stock Haiku build may fail without holding up the air/OS release
-      # (continue-on-error above), but the run must not look green then.
-      - name: Report a failed stock Haiku build
-        if: steps.haiku.outcome == 'failure'
-        run: |
-          echo "::error title=Stock Haiku build failed::The air/OS packages were built and published; the build for Haiku $HAIKU_RELEASES ($HAIKU_ARCHITECTURES) failed, and no Haiku packages were published (see 'Build for stock Haiku')."
-          exit 1
-
   # The main build server takes what its image and application builds read.
   # Also after a build that failed part way: an architecture built before the
   # failure is in the Summit server's pool, and take-packages.sh leaves alone
   # what the pool here already has. Not from another branch than the published
   # one: the images would get a test build's packages.
   pool:
-    needs: build
-    if: ${{ !cancelled() && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch) && (!inputs.extension-handshake || needs.build.outputs.handshake == 'success') }}
+    name: air/OS pool
+    needs: airos
+    if: ${{ !cancelled() && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch) && (!inputs.extension-handshake || needs.airos.outputs.check == 'success') }}
     runs-on: [self-hosted, airos-build]
     timeout-minutes: 60
     steps:
@@ -262,8 +281,101 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Not after a failed air/OS build or check: its source is the same, and it
+  # takes hours. But also when only air/OS' publishing or the website failed.
+  haiku:
+    name: Stock Haiku
+    needs: airos
+    if: ${{ !cancelled() && inputs.haiku-releases != '' && needs.airos.outputs.build == 'success' && (!inputs.extension-handshake || needs.airos.outputs.check == 'success') }}
+    runs-on: [self-hosted, airos-summit]
+    timeout-minutes: 720
+    outputs:
+      build: ${{ steps.build.outcome }}
+      check: ${{ steps.check.outcome }}
+    steps:
+      - *checkout
+
+      - *scripts
+
+      - name: Build for stock Haiku
+        id: build
+        run: |
+          echo "## Packages for stock Haiku" >> "$GITHUB_STEP_SUMMARY"
+          read -r -a releases <<< "$HAIKU_RELEASES"
+          read -r -a arches <<< "$HAIKU_ARCHITECTURES"
+          for release in "${releases[@]}"; do
+            list=$RUNNER_TEMP/packages-$release.txt
+            rm -f "$list"
+            for arch in "${arches[@]}"; do
+              echo "::group::$arch for Haiku $release"
+              AIROS_TARGET=$release OUT_LIST=$list \
+                "$AIROS_CI/summit/build-summit.sh" "$arch" "$GITHUB_WORKSPACE"
+              echo "::endgroup::"
+            done
+            while read -r package; do
+              echo "- $release: \`$(basename "$package")\` ($(du -h "$package" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+            done < "$list"
+          done
+
+      - name: Keep the packages with the run
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: summit-packages-haiku
+          path: ${{ runner.temp }}/out-*/*.hpkg
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Test the extension handshake and privacy defaults on Haiku R1/beta6
+        id: check
+        if: inputs.extension-handshake
+        timeout-minutes: 12
+        run: |
+          python3 tools/haiku-vm/test-extension-handshake.py \
+            /data1/airos/summit-pgo/vm "$RUNNER_TEMP/packages-r1beta6.txt"
+
+      - name: Published already
+        id: published
+        if: github.event_name == 'schedule'
+        run: |
+          if git ls-remote origin refs/tags/latest-haiku 'refs/tags/latest-haiku^{}' | grep -q "^$GITHUB_SHA"; then
+            echo "The latest-haiku release has ${GITHUB_SHA:0:10} already: nothing published"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish release and README links
+        id: publish
+        if: steps.published.outputs.skip != '1' && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MINISIGN_KEY: /data2/signing/summit-release.key
+        run: |
+          read -r -a releases <<< "$HAIKU_RELEASES"
+          for release in "${releases[@]}"; do
+            mapfile -t packages < "$RUNNER_TEMP/packages-$release.txt"
+            AIROS_TARGET=$release "$AIROS_CI/apps/publish.sh" "${packages[@]}"
+          done
+
+      - name: Update the website's download links
+        if: ${{ !cancelled() && inputs.website != '' && steps.publish.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBSITE: ${{ inputs.website }}
+          WEBSITE_DEPLOY_KEY: ${{ secrets.website-deploy-key }}
+          WEBSITE_RELEASE: latest-haiku
+        run: |
+          "$AIROS_CI/summit/update-website.sh" "$WEBSITE"
+
+  haiku-pool:
+    name: Stock Haiku pool
+    needs: haiku
+    if: ${{ !cancelled() && needs.haiku.outputs.build == 'success' && github.ref_name == (inputs.publish-branch != '' && inputs.publish-branch || github.event.repository.default_branch) && (!inputs.extension-handshake || needs.haiku.outputs.check == 'success') }}
+    runs-on: [self-hosted, airos-build]
+    timeout-minutes: 60
+    steps:
+      - *scripts
+
       - name: Take the packages for stock Haiku
-        if: inputs.haiku-releases != '' && needs.build.outputs.haiku == 'success'
         run: |
           read -r -a releases <<< "$HAIKU_RELEASES"
           read -r -a arches <<< "$HAIKU_ARCHITECTURES"
@@ -274,4 +386,3 @@ jobs:
               echo "::endgroup::"
             done
           done
-

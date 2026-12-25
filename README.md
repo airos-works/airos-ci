@@ -484,28 +484,48 @@ through locks:
 Summit and nothing else, since 21 November 2026: an engine build used most
 of airos-build's memory beside the image and application builds (the kernel
 killed runners there several times). Summit's workflow
-([`summit.yml`](.github/workflows/summit.yml)) has two jobs:
+([`summit.yml`](.github/workflows/summit.yml)) has four jobs:
 
-1. `build`, on the runner labelled `airos-summit`: the whole Summit pipeline,
-   as before, with the engine's source and build trees, Summit's libraries
-   and the packaging on that server.
+1. `airos`, on the runner labelled `airos-summit`: the whole Summit pipeline
+   for air/OS, with the engine's source and build trees, Summit's libraries
+   and the packaging on that server; then the check below and the release
+   `latest`, with both architectures or not at all.
 2. `pool`, on airos-build: `summit/take-packages.sh` takes the packages into
    the package pool, the engine into `DEPS` for the applications that link it,
    and the symbols.
+3. `haiku`, on `airos-summit` again, after `airos`: the same for stock Haiku,
+   checked on R1/beta6 and released as `latest-haiku`. For some hours air/OS
+   has the newer Summit; a failure here changes nothing for air/OS.
+4. `haiku-pool`, on airos-build: the stock Haiku packages.
 
-After it publishes, `build` also updates the download page of
+The whole run holds one lock, so a pool job never finds the packages of a
+newer run on the build server. Packages stay with the run as artifacts for 14
+days, also those of an architecture that was built before the run failed.
+
+**The check** (`extension-handshake`) runs the x86_64 packages in a throwaway
+copy of a virtual machine (Summit's `tools/haiku-vm/test-extension-handshake.py`).
+The air/OS one, `/data1/airos/summit-vm-airos`, is made from the newest
+published image (`tools/haiku-vm/airos-vm.sh`), because the packages require at
+least the Haiku revision of their SDK: when no image of that revision or a
+later one is published yet, they cannot be installed and the check fails
+(`summit/check-image.sh`, which also warns at the start of the run).
+There the published release is installed first and used, then updated: the
+profile must keep a site's data and its extension, and Summit must quit and
+start again. The stock Haiku one is `/data1/airos/summit-pgo/vm`.
+
+After it publishes, each of the two build jobs also updates the download page of
 [summitbrowser.works](https://summitbrowser.works) (`airos-works/summit-website`,
 the workflow's `website` input): the rolling releases are recreated on every
 build and the file names carry the build's date, so the site's links to the
 build before are dead from that moment. `summit/update-website.sh` clones the
-site, has its `scripts/sync.py` read the new releases (failing unless `latest`
-is this build's commit), builds and checks the site, and pushes
+site, has its `scripts/sync.py` read the new releases (failing unless the one
+just published is this build's commit), builds and checks the site, and pushes
 `data/releases.json`; that push deploys the site. It pushes with a deploy key
 of the website repository, the secret `SUMMIT_WEBSITE_DEPLOY_KEY` of
 `airos-works/summit` passed as `website-deploy-key`: the job's own token
 reaches only the repository it runs in, and a push made with it would not
-start the site's workflow. A failed update fails the run and leaves the pool
-job alone; `gh workflow run pages.yml -R airos-works/summit-website` repairs
+start the site's workflow. A failed update fails the run and leaves the other
+jobs alone; `gh workflow run pages.yml -R airos-works/summit-website` repairs
 the links by hand.
 
 The server has the same paths as airos-build (the SDKs' `env.sh` files and the

@@ -17,7 +17,8 @@
 # in, and a push made with it would not start the site's workflow anyway).
 # GH_TOKEN reads the releases; GITHUB_SHA is the commit just published.
 # WEBSITE_RELEASE names the rolling release that commit was published to
-# (default "latest", the air/OS packages; Summit's Android build passes
+# (default "latest", the air/OS packages; the stock Haiku job of summit.yml
+# passes "latest-haiku", Summit's Android build
 # "latest-android", its Linux build "latest-linux", its Windows build
 # "latest-windows").
 set -euo pipefail
@@ -31,6 +32,7 @@ short=${GITHUB_SHA:0:7}
 release=${WEBSITE_RELEASE:-latest}
 case $release in
 	latest) label="Summit $short" ;;
+	latest-haiku) label="Summit for Haiku $short" ;;
 	latest-android) label="Summit for Android $short" ;;
 	latest-linux) label="Summit for Linux $short" ;;
 	*) label="Summit $short ($release)" ;;
