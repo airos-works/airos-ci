@@ -1,0 +1,26 @@
+# Read the configured tree with its normal Jamrules, profile and UserBuildConfig.
+# Restore JAMFILE first so SubInclude still reads each directory's Jamfile.
+JAMFILE = Jamfile ;
+include Jamfile ;
+
+local arch = $(HAIKU_PACKAGING_ARCH) ;
+Echo AIROS_FLAGS architecture $(arch) ;
+Echo AIROS_FLAGS optim $(OPTIM) ;
+Echo AIROS_FLAGS debug $(DEBUG) ;
+Echo AIROS_FLAGS c $(TARGET_CCFLAGS_$(arch)) ;
+Echo AIROS_FLAGS cxx $(TARGET_C++FLAGS_$(arch)) ;
+Echo AIROS_FLAGS asm $(TARGET_ASFLAGS_$(arch)) ;
+Echo AIROS_FLAGS link $(TARGET_LINKFLAGS_$(arch)) ;
+Echo AIROS_FLAGS kernel_c $(TARGET_KERNEL_CCFLAGS) ;
+Echo AIROS_FLAGS kernel_cxx $(TARGET_KERNEL_C++FLAGS) ;
+Echo AIROS_FLAGS kernel_defines $(TARGET_KERNEL_DEFINES) ;
+Echo AIROS_FLAGS kernel_pic $(TARGET_KERNEL_PIC_CCFLAGS) ;
+Echo AIROS_FLAGS boot_optim $(HAIKU_BOOT_OPTIM) ;
+Echo AIROS_FLAGS boot_c $(HAIKU_BOOT_CCFLAGS) ;
+Echo AIROS_FLAGS boot_cxx $(HAIKU_BOOT_C++FLAGS) ;
+local platform ;
+for platform in $(HAIKU_BOOT_TARGETS) {
+	Echo AIROS_FLAGS $(platform)_c $(HAIKU_BOOT_$(platform:U)_CCFLAGS) ;
+	Echo AIROS_FLAGS $(platform)_cxx $(HAIKU_BOOT_$(platform:U)_C++FLAGS) ;
+}
+NotFile airos-compiler-flags ;

@@ -70,6 +70,27 @@ HaikuPorts repository for arm64: the sysroot has only the image's packages
 engine for stock Haiku carries every library it needs that the image lacks
 (OpenSSL, curl, Fontconfig, Scintilla, a softpipe Mesa, ...).
 
+## Checking compiler settings
+
+The image manifest records `toolchain.jam_defaults`. Start with
+`gcc_defaults` and apply the Jam options for C, C++, the kernel and each
+loader. The kernel uses its own flags and the loaders apply their platform
+options last. These are the shared settings. A single source file can still
+set its own options. To inspect one target, run `jam -an -c <target>` in a
+configured scratch build and check `compile_commands.json`. Third-party
+packages and separately built applications have their own recipes.
+
+Jam reuses objects across compiler flag changes. Before building the SDK,
+image or debug kernel, [compiler-flags.sh](lib/compiler-flags.sh) asks Jam
+for the expanded settings and compares them with `compiler-flags` in that
+build directory. A missing record, a change to the flags or a new cross
+toolchain invalidates `objects/haiku`. The first build after adoption is
+therefore a full target rebuild. Host tools and downloads survive.
+The generic images share the SDK's settings and directory. The Pi and Cubie
+have separate output trees. Use a clean build for changes to individual
+Jamfiles that only alter local flags. Run `lib/test-compiler-flags.sh` with
+Haiku Jam and GCC on PATH to exercise the cache.
+
 ## What the images contain
 
 - Haiku from `airos-works/haiku` `master`, built with the CI profiles in

@@ -704,20 +704,6 @@ if [[ $TARGET == rpi4 || $TARGET == cubie ]] && { [[ ! -f build/BuildConfig ]] \
 	"$HAIKU_SOURCE/configure" --distro-compatibility compatible --no-full-xattr \
 		--cross-tools-prefix "$CROSS"
 fi
-# The Pi's code is tuned for its Cortex-A72 (SetCPUProfile in
-# tools/airos/ci/UserBuildConfig, build/jam/ArchitectureRules). Objects keep
-# the flags they were compiled with, and jam does not build them again when
-# the flags change: a changed profile or OPTIM builds the Pi's objects anew.
-if [[ $TARGET == rpi4 ]]; then
-	flags=$( { sed -n '/^rule SetCPUProfile/,/^}/p' "$HAIKU_SOURCE/build/jam/ArchitectureRules"
-		grep -E 'SetCPUProfile|OPTIM' "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig" || true
-	} | sha256sum | cut -c1-16)
-	if [[ -d objects && $(cat cpu-profile.key 2>/dev/null) != "$flags" ]]; then
-		note "code generation flags changed: the $TARGET objects are built again"
-		rm -rf objects
-	fi
-	echo "$flags" > cpu-profile.key
-fi
 [[ -f $HAIKU_SOURCE/tools/airos/ci/UserBuildConfig ]] \
 	|| die "$REF has no tools/airos/ci/UserBuildConfig"
 # (a tree from before the product image ignores APPLE_PRODUCT_IMAGE and would
@@ -809,6 +795,7 @@ fi
 [[ $BUILD == "$HAIKU_BUILD" ]] || prune_attributes "$BUILD"
 note "jam @$PROFILE $JAM_TARGET"
 build_stage "image" "jam @$PROFILE $JAM_TARGET"
+"$AIROS_CI/lib/compiler-flags.sh" "$BUILD" "$ARCH" "$HAIKU_BUILD/cross-tools-$ARCH" "$PROFILE"
 jam -q -j"$JOBS" "@$PROFILE" $JAM_TARGET
 if [[ $TARGET == apple ]]; then
 	# the loader a Mac's EFI system partition gets (EFI/BOOT/BOOTAA64.EFI)
@@ -900,6 +887,8 @@ if [[ $DEBUG_KERNEL == 1 && $TARGET == x86_64 ]]; then
 			done
 		fi
 		prune_attributes "$DEBUG_BUILD"
+		"$AIROS_CI/lib/compiler-flags.sh" "$DEBUG_BUILD" "$ARCH" \
+			"$HAIKU_BUILD/cross-tools-$ARCH" "$PROFILE" || exit 1
 		rm -f objects/haiku/$ARCH/packaging/packages/haiku.hpkg
 		jam -q -j"$JOBS" "@$PROFILE" haiku.hpkg 2>&1 | tee jam.log
 		[[ ${PIPESTATUS[0]} == 0 ]]
@@ -968,6 +957,7 @@ AIROS_CI_COMMIT=$(git -C "$AIROS_CI" rev-parse HEAD 2>/dev/null || echo unknown)
 AIROS_CI_MODIFIED=$(git -C "$AIROS_CI" status --porcelain --untracked-files=no 2>/dev/null | head -c1) \
 AIROS_FORKS_LOCK_SHA=$(sha256sum "$AIROS_CI/forks/forks.lock.json" | cut -d' ' -f1) \
 AIROS_BUILD_TOOLS_SHA=$(cat "$HAIKU_BUILD/cross-tools-$ARCH/.buildtools-revision") \
+AIROS_COMPILER_FLAGS=$BUILD/compiler-flags \
 AIROS_CC_VERSION=$("${CROSS}gcc" -dumpfullversion) \
 AIROS_IMAGE_RECIPE_SHA=$(sha256sum "$AIROS_CI/images/build-image.sh" | cut -d' ' -f1) \
 python3 - "$dest/manifest.json" "$TARGET" "$IMAGE" "$size" "$image_sha" "$HAIKU_REVISION" \
@@ -995,6 +985,8 @@ json.dump({
                "modified": bool(os.environ["AIROS_CI_MODIFIED"]),
                "forks_lock_sha256": os.environ["AIROS_FORKS_LOCK_SHA"]},
     "toolchain": {"buildtools_commit": os.environ["AIROS_BUILD_TOOLS_SHA"],
+                  "jam_defaults": {line.split()[0]: line.split()[1:]
+                                   for line in open(os.environ["AIROS_COMPILER_FLAGS"])},
                   "gcc": os.environ["AIROS_CC_VERSION"],
                   "image_recipe_sha256": os.environ["AIROS_IMAGE_RECIPE_SHA"]},
     "target": target, "image": image, "image_bytes": int(size), "image_sha256": sha,

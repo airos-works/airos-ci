@@ -183,6 +183,7 @@ build_haiku() {
 	note "jam: haiku packages and host tools ($ARCH)"
 	build_stage "Haiku packages" "jam haiku.hpkg haiku_devel.hpkg"
 	cd "$BUILD"
+	"$AIROS_CI/lib/compiler-flags.sh" "$BUILD" "$ARCH" "$CROSS_DIR"
 	jam -q -j"$JOBS" haiku.hpkg haiku_devel.hpkg \
 		'<build>rc' '<build>xres' '<build>mimeset' '<build>resattr' '<build>rm_attrs' \
 		'<build>package' '<build>settype' '<build>setversion' '<build>copyattr' \
