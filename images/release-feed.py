@@ -626,7 +626,7 @@ def mark_equivalents(tools, feed, staged, previous, release):
 STORE_APPS = frozenset("""
     deckcraft effectcraft figcraft filmcraft gridcraft lightcraft pdfcraft
     photocraft vectorcraft wordcraft msga aurora code_oss github_desktop
-    pgadmin4 signal_desktop airdroid aircase weather telegram_airos
+    pgadmin4 signal_desktop airdroid airsteam aircase weather telegram_airos
     proton_vpn proton_bridge
 """.split())
 

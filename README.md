@@ -29,9 +29,17 @@ binaries and menu links. Turbo Chook remains a pool-only build.
 
 [airStore](https://github.com/airos-works/airStore) manages the Craft suite,
 MSGA, Aurora, Code – OSS, GitHub Desktop, pgAdmin 4, Signal, Proton VPN,
-Proton Mail Bridge, Weather and airCase. airDroid and Telegram are available
+Proton Mail Bridge, Weather and airCase. airDroid, airSteam and Telegram are available
 on x86_64. New desktop images include the store and shared runtimes.
 The smoke test checks the finished image for accidentally bundled apps.
+
+The airVM repository's airSteam workflow builds the x86_64 launcher with
+the pinned Linux guest from a versioned airVM release. Its headless KVM
+test checks the guest display and audio before packaging. A Linux x86_64
+runner needs KVM access, QEMU, cpio, zstd, Python 3 and the runtime libraries
+listed in [the build notes](https://github.com/airos-works/airVM/tree/main/steam).
+The airDroid package supplies QEMU and the renderer on the target.
+To build locally, run `apps/ci-build-app.sh x86_64 airsteam airVM /path/to/airVM`.
 
 To rebuild a candidate, use the app pipeline or run
 `apps/build-pinned.sh SET ARCH OUTPUT_DIR` with the office, media, developer

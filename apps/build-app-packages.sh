@@ -16,6 +16,7 @@
 #               moonlight (Moonlight game streaming, x86_64; its own CI job)
 #               bambustudio (Bambu Studio; its own CI job)
 #               airdroid (airDroid, Android apps in a VM; x86_64; its own CI job)
+#               airsteam (Linux Steam VM in airVM; x86_64; its own CI job)
 #               photos (Photos, the photo library; its own CI job)
 #               docker compose docker_desktop (the Docker stack; their own CI
 #               jobs, docker also builds the engine, containerd and buildx
@@ -28,7 +29,7 @@
 #               figcraft photocraft lightcraft vectorcraft effectcraft filmcraft aurora mail
 #               proton-bridge proton-vpn-airos-app
 #               vscode desktop signal docker compose docker-desktop tdesktop moonlight-qt bambustudio
-#               airDroid photos
+#               airDroid airVM photos
 #               (CI jobs link their checkout there),
 #               and craft-fonts (storytold/craft-fonts), which FigCraft, PhotoCraft, LightCraft,
 #               VectorCraft and FilmCraft embed
@@ -3340,6 +3341,39 @@ build_airdroid() {
 	finish_package airdroid apps/airDroid bin/airdroid lib/airDroid/qemu-system-x86_64
 }
 
+# airSteam is a separate x86_64 package in the airVM repository. airStore
+# resolves the existing airDroid QEMU/renderer package alongside it.
+build_airsteam() {
+	note airSteam
+	[[ $ARCH == x86_64 ]] || { echo "airSteam: x86_64 only, skipped for $ARCH"; return 0; }
+	snapshot airVM airsteam
+	local app=apps/airSteam doc=documentation/packages/airsteam
+	local scripts=$SRC/steam revision
+	revision=$(git -C "$APPS/airVM" rev-list --count HEAD)
+	# A fresh build directory keeps private disks and old initrd contents out.
+	rm -rf "$BUILDDIR/guest"
+	mkdir -p "$BUILDDIR/guest"
+	printf '#!/bin/sh\nexec %s -I"%s" "$@"\n' "$CXX_T" "$EXTRA_DEPS/develop/headers" > "$BUILDDIR/hcxx"
+	chmod +x "$BUILDDIR/hcxx"
+	(cd "$BUILDDIR/guest" && AIROS_CACHE="$AIROS_CACHE" HAIKU_CXX="$BUILDDIR/hcxx" \
+		bash "$scripts/build-release") || die "airSteam: build or guest smoke test failed"
+
+	stage_begin
+	mkdir -p "$STAGE/$app" "$STAGE/data/deskbar/menu/Applications" "$STAGE/data/licenses" "$STAGE/$doc"
+	install -m755 "$BUILDDIR/guest/"{airSteam,launch,run-vm} "$STAGE/$app/"
+	install -m644 "$BUILDDIR/guest/"{boot.img,vmlinuz,system.sqfs,blank.qcow2} "$STAGE/$app/"
+	install -m644 "$BUILDDIR/guest/"{files.sha256,Guest.txt,BusyBox-copyright,GPL-2} "$scripts/README.md" "$STAGE/$doc/"
+	install -m644 "$scripts/resources/License" "$STAGE/data/licenses/airSteam"
+	ln -s ../../../../apps/airSteam/airSteam "$STAGE/data/deskbar/menu/Applications/airSteam"
+	"$STRIP" "$STAGE/$app/airSteam" "$STAGE/$app/launch"
+	(cd "$scripts/resources" && "$TOOLS/rc/rc" -o "$BUILDDIR/airSteam.rsrc" airSteam.rdef)
+	"$TOOLS/xres" -o "$STAGE/$app/airSteam" "$BUILDDIR/airSteam.rsrc"
+	retarget_package_info "$scripts/resources/PackageInfo" "$STAGE/.PackageInfo"
+	sed -i "/^version /s/-[0-9]*$/-$revision/" "$STAGE/.PackageInfo"
+	add_attributes "$BUILDDIR/airSteam.rsrc" "$app/airSteam"
+	finish_package airsteam "$app/airSteam" "$app/launch"
+}
+
 # --- Photos -----------------------------------------------------------------
 # The photo library (airos-works/photos): the application, photos_agent (the
 # background program that opens Photos when a camera arrives, started by a
@@ -3395,14 +3429,14 @@ main() {
 			airimager aircal snap wordcraft gridcraft deckcraft pdfcraft figcraft photocraft lightcraft vectorcraft \
 			effectcraft filmcraft aurora summit_webkit \
 			summit summit_webkitlegacy proton_bridge airos_mail proton_vpn code_oss github_desktop \
-			pgadmin4 signal_desktop docker compose docker_desktop telegram moonlight bambustudio airdroid \
+			pgadmin4 signal_desktop docker compose docker_desktop telegram moonlight bambustudio airdroid airsteam \
 			photos; do
 		# Only when asked for: Air Pins, Code - OSS, GitHub Desktop, pgAdmin 4 and Signal (their
 		# own CI jobs, after Aurora), Summit (its engine is a pipeline of its own), Mail
 		# (pinned for the images: apps/mail.lock.json; in the pool
 		# its airos_ name would also be copied into images as a library) and the
 		# Docker stack (their own CI jobs; build_docker also checks out forks)
-		[[ $app =~ ^(airstore|airpins|summit_webkit|summit|summit_webkitlegacy|airos_mail|code_oss|github_desktop|pgadmin4|signal_desktop|docker|compose|docker_desktop|telegram|moonlight|bambustudio|airdroid|photos)$ && ${#SELECTED[@]} -eq 0 ]] \
+		[[ $app =~ ^(airstore|airpins|summit_webkit|summit|summit_webkitlegacy|airos_mail|code_oss|github_desktop|pgadmin4|signal_desktop|docker|compose|docker_desktop|telegram|moonlight|bambustudio|airdroid|airsteam|photos)$ && ${#SELECTED[@]} -eq 0 ]] \
 			&& continue
 		wanted "$app" && "build_$app"
 	done

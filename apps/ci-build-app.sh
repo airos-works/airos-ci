@@ -18,6 +18,7 @@
 #             telegram (x86_64; REPO_DIR tdesktop),
 #             moonlight (x86_64; REPO_DIR moonlight-qt),
 #             airdroid (x86_64; REPO_DIR airDroid),
+#             airsteam (x86_64; REPO_DIR airVM),
 #             photos,
 #             docker compose docker_desktop (the Docker stack: docker also
 #             builds the engine, containerd and buildx from the pinned forks),
