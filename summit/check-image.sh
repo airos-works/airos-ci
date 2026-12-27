@@ -2,13 +2,12 @@
 # summit/check-image.sh [PACKAGES.txt]
 #
 # Whether Summit's x86_64 air/OS packages can be installed on the newest
-# published air/OS image. They require at least the Haiku revision of the SDK
-# they were built with, and the check before publishing installs them in a
+# published air/OS image. The check before publishing installs them in a
 # virtual machine of that image (summit.yml). An SDK can be newer than every
 # image: after an image build that failed later on, for hours or days.
 #
 # At the start of a run, without PACKAGES.txt: compares the SDK with the
-# newest image and warns.
+# newest image and reports the difference.
 #
 # Before the check, with the list of the built packages: takes what they
 # require themselves. When the image is too old for that, the check runs on
@@ -55,7 +54,7 @@ image=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["haiku"
 
 if [[ $# == 0 ]]; then
 	if newer "$sdk" "$image"; then
-		echo "::warning title=The newest air/OS image is too old::The SDK has Haiku $sdk, the newest published image ($tag) only $image. This build of Summit will not install on that image: it needs a system update first. It is checked on the SDK's own Haiku."
+		echo "::notice title=The SDK is newer than the image::The SDK has Haiku $sdk, the newest published image ($tag) only $image. The package requirements determine whether the image needs updating for the check."
 	else
 		echo "The newest published air/OS image, $tag ($image), has the SDK's Haiku ($sdk) or a later one."
 	fi

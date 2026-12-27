@@ -15,7 +15,7 @@
 # - _FORTIFY_SOURCE=3, only where the SDK's libroot has the __*_chk functions
 #   (air/OS's from haiku 4236e95d9f, with headers/posix/fortify): stock Haiku's
 #   has none and could not load a binary that imports them. The air/OS
-#   packages require the SDK's revision or later (SUMMIT_HAIKU_REQUIRES), so
+#   packages require a revision with those calls (SUMMIT_HAIKU_REQUIRES), so
 #   an older air/OS gets the new libroot with them; the stock Haiku packages
 #   require only the release (r1~beta6) and are never built with FORTIFY.
 SUMMIT_FORTIFY_SOURCE=0

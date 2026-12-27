@@ -550,12 +550,12 @@ days, also those of an architecture that was built before the run failed.
 **The check** (`extension-handshake`) runs the x86_64 packages in a throwaway
 copy of a virtual machine (Summit's `tools/haiku-vm/test-extension-handshake.py`).
 The air/OS one, `/data1/airos/summit-vm-airos`, is made from the newest
-published image (`tools/haiku-vm/airos-vm.sh`), because the packages require at
-least the Haiku revision of their SDK. When no image of that revision or a
-later one is published, `summit/check-image.sh` warns at the start of the run,
-and the disposable copy of the machine gets the SDK's own `haiku.hpkg` for the
-check. The release is published then too; its text and the website name the
-revision it needs.
+published image (`tools/haiku-vm/airos-vm.sh`). Summit's
+`tools/release/airos-minimum` names the oldest supported air/OS. Each package
+must pass Summit's ABI audit against that baseline before it can be built.
+If the newest image predates the packages' requirement, `summit/check-image.sh`
+arranges for the disposable copy to get the SDK's own `haiku.hpkg` for the
+check. The release text and website name the revision the packages require.
 There the published release is installed first and used, then updated: the
 profile must keep a site's data and its extension, and Summit must quit and
 start again. The stock Haiku one is `/data1/airos/summit-pgo/vm`.

@@ -45,7 +45,7 @@ if [[ $TARGET == airos ]]; then
 	revision_arm=$(cat "$AIROS_SDK/arm64/revision" 2>/dev/null || echo unknown)
 	SDK_TEXT="Haiku SDK: x86_64 $revision_x86, arm64 $revision_arm."
 	INSTALL_TEXT='Install on air/OS or Haiku with `pkgman install <file>`.'
-	# Packages that require a revision of the system (Summit's: its SDK's) are
+	# Packages that require a particular revision of the system are
 	# refused by an older one. The website reads this line (its sync.py).
 	needs=$(for package in "$@"; do
 		tool=$(. "$AIROS_SDK/x86_64/env.sh" 2>/dev/null && echo "$TOOLS/package/package") || true
