@@ -205,6 +205,7 @@ function renderImage(name, t) {
     <div class="meta">${size(img.bytes)} (xz; ${size(img.image_bytes)} written) · built ${when(img.built)} · ${esc(img.haiku || "")}</div>
     <div class="links" style="margin-top:4px">${smoke}
       ${img.sha256_url ? `<a href="${esc(img.sha256_url)}">SHA-256</a>` : ""}
+      ${img.airbench_url ? `<a href="${esc(img.airbench_url)}">airBench</a>` : ""}
       ${img.manifest_url ? `<a href="${esc(img.manifest_url)}">manifest</a>` : ""}
       <a href="/images/${esc(name)}/">all files</a></div>
     ${img.screen_url ? `<img class="thumb" src="${esc(img.screen_url)}" alt="The image's desktop in QEMU" data-zoom="${esc(img.screen_url)}" style="margin-top:8px">` : ""}

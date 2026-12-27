@@ -586,6 +586,10 @@ printf -v summary_text '%s, ' "${summary[@]}"
 } > "$DIR/smoke.log"
 head -n 1 "$DIR/smoke.log"
 [[ $overall == PASS ]]
+if [[ -n $guest_tests ]]; then
+	python3 "$AIROS_CI/images/airbench.py" collect "$DIR" "$AIROS_ARTIFACTS/images/$TARGET" "${boots[@]}" \
+		|| echo "warning: airBench report unavailable" >&2
+fi
 if [[ -n $publish ]]; then
 	python3 "$AIROS_CI/images/installer_smoke.py" "$DIR"
 	# Only verified images become visible to nginx and the dashboard.

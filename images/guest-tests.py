@@ -50,6 +50,13 @@ echo "Guest tests waiting for input_server"
 until hey -s application/x-vnd.Be-input_server get Name; do
 	sleep 1
 done
+# Optional telemetry. Keep old images working and give regression tests priority.
+if [ -x /boot/system/bin/airbench ] && command -v timeout >/dev/null 2>&1; then
+	timeout -s KILL 30 /boot/system/bin/airbench --quick --json |
+	while IFS= read -r line; do
+		printf 'AIRBENCH %s\\n' "$line"
+	done
+fi
 echo "GUEST TESTS START"
 for test in /boot/{DIRECTORY}/*; do
 	name=${{test##*/}}

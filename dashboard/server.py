@@ -281,6 +281,7 @@ def latest_images(target):
         info = {"stamp": stamp, "image": image, "url": f"/images/{target}/{stamp}/{image}",
                 "bytes": os.path.getsize(os.path.join(d, image)),
                 "sha256_url": f"/images/{target}/{stamp}/{image}.sha256" if image + ".sha256" in files else None,
+                "airbench_url": f"/images/{target}/{stamp}/airbench.html" if "airbench.html" in files else None,
                 "manifest_url": f"/images/{target}/{stamp}/manifest.json" if "manifest.json" in files else None,
                 "screen_url": f"/images/{target}/{stamp}/screen.png" if "screen.png" in files else None,
                 "smoke": None}

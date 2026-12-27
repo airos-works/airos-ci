@@ -420,6 +420,30 @@ and `images/smoke-test.sh` record each build in `/data2/airos/builds`
 (`lib/status.py`). Set it up, or update it, with
 `sudo dashboard/install.sh`.
 
+### airBench reports
+
+On images with guest tests, airBench and coreutils timeout, the guest runs
+`airbench --quick --json` after input_server responds. It has a 30-second
+limit. A missing or incomplete measurement leaves the regression tests in
+place. Performance numbers never decide whether to publish.
+
+A successful smoke test with measurements writes `airbench.html` and
+`airbench.json` alongside the image. The dashboard and build summary link
+to the report. Each boot path uses the latest matching successful run on
+the same host, target, guest CPU, memory size, kernel name, thread count,
+filesystem and workload profile. Debug boots have separate histories.
+The report keeps raw samples, Jam defaults and build sizes for that image.
+Binary sizes come from release build outputs before packaging.
+
+For a comparison of two standard airBench exports from one physical
+machine, run the following in this checkout and open the resulting HTML.
+
+```sh
+python3 images/airbench.py compare baseline.json candidate.json -o report.html
+```
+
+See the [workloads and measurement guide](https://github.com/airos-works/haiku/blob/master/src/apps/airbench/README.md).
+
 ## Repository layout
 
 | Path | What |

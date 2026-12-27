@@ -957,6 +957,7 @@ AIROS_CI_COMMIT=$(git -C "$AIROS_CI" rev-parse HEAD 2>/dev/null || echo unknown)
 AIROS_CI_MODIFIED=$(git -C "$AIROS_CI" status --porcelain --untracked-files=no 2>/dev/null | head -c1) \
 AIROS_FORKS_LOCK_SHA=$(sha256sum "$AIROS_CI/forks/forks.lock.json" | cut -d' ' -f1) \
 AIROS_BUILD_TOOLS_SHA=$(cat "$HAIKU_BUILD/cross-tools-$ARCH/.buildtools-revision") \
+AIROS_OBJECTS=$BUILD/objects/haiku/$ARCH/release \
 AIROS_COMPILER_FLAGS=$BUILD/compiler-flags \
 AIROS_CC_VERSION=$("${CROSS}gcc" -dumpfullversion) \
 AIROS_IMAGE_RECIPE_SHA=$(sha256sum "$AIROS_CI/images/build-image.sh" | cut -d' ' -f1) \
@@ -975,7 +976,13 @@ for path in sorted(glob.glob(os.path.join(inputs, "*-sources.txt"))
                    + glob.glob(os.path.join(inputs, "*", "*-sources.txt"))):
     name = os.path.basename(path)[:-len("-sources.txt")]
     sources[name] = dict(line.split(" ", 1) for line in open(path).read().splitlines() if " " in line)
+objects = os.environ["AIROS_OBJECTS"]
+arch = os.path.basename(os.path.dirname(objects))
+binaries = [f"system/kernel/kernel_{arch}", "servers/app/app_server",
+            "system/libroot/libroot.so", "apps/airbench/airbench", "apps/airbench/airBench"]
 json.dump({
+    "binary_bytes": {os.path.basename(path): os.path.getsize(os.path.join(objects, path))
+                     for path in binaries if os.path.isfile(os.path.join(objects, path))},
     "inputs": sources,
     # (riscv64 has none of the pinned sets)
     "core": json.load(open(os.path.join(pkgdir, "core-sources.json"))) if os.path.exists(os.path.join(pkgdir, "core-sources.json")) else None,
