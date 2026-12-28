@@ -7,7 +7,7 @@
   },
   "airstore": {
     "repository": "https://github.com/airos-works/airStore.git",
-    "commit": "781226474869b7eccb52fdd863c7893c736d3a4c",
+    "commit": "1f2cef8ecddb9975a021eb66780d09752d042042",
     "binary": "airStore",
     "menu_folder": "Applications"
   }
