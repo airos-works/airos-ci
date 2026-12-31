@@ -47,6 +47,11 @@ on:
         required: false
         type: boolean
         default: false
+      recursive-submodules:
+        description: check out all submodules, including nested dependencies
+        required: false
+        type: boolean
+        default: false
       airos-ci-ref:
         description: airos-ci revision with the build scripts
         required: false
@@ -74,7 +79,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: ${{ inputs.submodules }}
+          submodules: ${{ inputs.recursive-submodules && 'recursive' || inputs.submodules }}
 
       - name: Fetch airos-ci
         run: |
