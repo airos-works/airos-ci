@@ -3227,8 +3227,8 @@ build_telegram() {
 # Moonlight's own libSDL2 (airos-works/SDL airos-2.32: one display per
 # monitor, full screen on one monitor, device pixels on scaled desktops). The
 # program carries its RPATH and resources; lib/ holds that libSDL2, lib/va a
-# fallback libva. x86_64 only: HaikuPorts has no arm64 packages to build it
-# against.
+# fallback libva and libdrm. x86_64 only: HaikuPorts has no arm64 packages
+# to build it against.
 build_moonlight() {
 	note Moonlight
 	[[ $ARCH == x86_64 ]] || { echo "Moonlight: x86_64 only, skipped for $ARCH"; return 0; }
@@ -3246,7 +3246,10 @@ build_moonlight() {
 	install_binary "$BUILDDIR/lib/libSDL2-2.0.so.0" - apps/Moonlight/lib/libSDL2-2.0.so.0
 	install_binary "$BUILDDIR/lib/va/libva.so.2" - apps/Moonlight/lib/va/libva.so.2
 	install_binary "$BUILDDIR/lib/va/libva-drm.so.2" - apps/Moonlight/lib/va/libva-drm.so.2
+	install_binary "$BUILDDIR/lib/va/libdrm.so.2" - apps/Moonlight/lib/va/libdrm.so.2
 	install_file 644 "$repo/LICENSE" data/licenses/moonlight_airos
+	install_file 644 "$repo/airos/resources/gpu-licenses.txt" \
+		documentation/packages/moonlight_airos/gpu-licenses.txt
 	deskbar_link apps/Moonlight/Moonlight Moonlight
 	retarget_package_info "$repo/airos/resources/moonlight_airos.PackageInfo" "$STAGE/.PackageInfo"
 	add_attributes "$BUILDDIR/moonlight.rsrc" apps/Moonlight/Moonlight
