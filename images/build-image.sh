@@ -903,6 +903,15 @@ fi
 # The SDK's build directory must not keep this UserBuildConfig.
 [[ $TARGET == rpi4 || $TARGET == cubie ]] || rm -f "$BUILD/UserBuildConfig"
 
+# Seed the live ISO after the last package change. Older trees do not
+# produce this cache. Board images have a different boot environment.
+if [[ ( $TARGET == x86_64 || $TARGET == arm64 ) \
+		&& -f $HAIKU_SOURCE/src/servers/app/font/FontMetadataCache.cpp ]]; then
+	build_stage "image" "caching packaged font metadata"
+	TMPDIR="$WORK" python3 "$AIROS_CI/images/font-cache.py" "$TARGET" "$BUILD/$IMAGE" \
+		"$BUILD/objects/linux/x86_64/release/tools" --best-effort
+fi
+
 # 5. Publish.
 note "publish"
 build_stage "publish" "xz, checksums, manifest"
