@@ -475,6 +475,19 @@ boot() {
 		sleep 5
 	done
 	if kill -0 $qemu_pid 2>/dev/null; then
+		# Sample the running CPU before stopping a timed-out C906 boot.
+		# The last serial line alone did not locate the stall in haiku#698.
+		if [[ $name == uefi-virtio-c906 ]] && (( i >= TIMEOUT )); then
+			local sample
+			for sample in 1 2 3; do
+				(( sample == 1 )) || sleep 1
+				echo "$name: timeout, register sample $sample" >> "$work/report"
+				# Drop the monitor banner, echoed command and final prompt.
+				printf 'info registers\n' | timeout 3 socat - "UNIX-CONNECT:$monitor" \
+					| sed -e '/^QEMU /d' -e '/^(qemu)/d' -e 's/\r$//' >> "$work/report" \
+					|| echo "could not read QEMU registers" >> "$work/report"
+			done
+		fi
 		printf 'screendump %s\n' "$work/$name.ppm" | socat - "UNIX-CONNECT:$monitor" >/dev/null 2>&1 || true
 		sleep 2
 		python3 -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2])' \
