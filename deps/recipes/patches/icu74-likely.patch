@@ -1,0 +1,122 @@
+--- a/source/common/loclikely.cpp
++++ b/source/common/loclikely.cpp
+@@ -480,2 +480,9 @@
+     CHECK_TRAILING_VARIANT_SIZE(trailing, trailingLength);
++    // A language without a script or country is common for calendar creation.
++    if ((langLength == 2 || langLength == 3) && uprv_strcmp(lang, localeID) == 0 &&
++            icu::XLikelySubtags::lookupLanguage(lang, script, region)) {
++        createTagStringWithAlternates(lang, langLength, script, 4, region,
++            (int32_t)uprv_strlen(region), trailing, 0, nullptr, sink, err);
++        return U_SUCCESS(*err);
++    }
+     {
+--- a/source/common/loclikelysubtags.cpp
++++ b/source/common/loclikelysubtags.cpp
+@@ -271,3 +271,4 @@
+     }
+-    UnicodeString toScript(int encoded) {
++    friend class XLikelySubtags;
++    static UnicodeString toScript(int encoded) {
+         if (encoded == 0) {
+@@ -286,3 +287,3 @@
+     }
+-    UnicodeString m49IndexToCode(const ResourceArray &m49Array, ResourceValue &value, int index, UErrorCode &errorCode) {
++    static UnicodeString m49IndexToCode(const ResourceArray &m49Array, ResourceValue &value, int index, UErrorCode &errorCode) {
+         if (U_FAILURE(errorCode)) {
+@@ -298,3 +299,3 @@
+
+-    UnicodeString toRegion(const ResourceArray& m49Array, ResourceValue &value, int encoded, UErrorCode &errorCode) {
++    static UnicodeString toRegion(const ResourceArray& m49Array, ResourceValue &value, int encoded, UErrorCode &errorCode) {
+         if (encoded == 0 || encoded == 1) {
+@@ -344,2 +345,6 @@
+ UInitOnce gInitOnce {};
++UInitOnce gLanguageOnce {};
++char gLanguage[4] = {};
++char gScript[ULOC_SCRIPT_CAPACITY];
++char gRegion[ULOC_COUNTRY_CAPACITY];
+
+@@ -351,2 +356,4 @@
+     gInitOnce.reset();
++    gLanguageOnce.reset();
++    gLanguage[0] = 0;
+     return true;
+@@ -390,2 +397,58 @@
+
++// A process usually formats dates in one language. Publish its result once,
++// leaving multilingual workloads, aliases and misses to the full matcher.
++bool XLikelySubtags::lookupLanguage(const char *language, char *script, char *region) {
++    if (!gInitOnce.isReset() || uprv_strlen(language) >= sizeof(gLanguage) ||
++            uprv_strcmp(language, "und") == 0) { return false; }
++    umtx_initOnce(gLanguageOnce, +[](const char *lang) {
++        if (readLanguage(lang, gScript, gRegion)) {
++            uprv_strcpy(gLanguage, lang);
++        }
++        ucln_common_registerCleanup(UCLN_COMMON_LIKELY_SUBTAGS, cleanup);
++    }, language);
++    if (gLanguage[0] == 0 || uprv_strcmp(language, gLanguage) != 0) { return false; }
++    uprv_strcpy(script, gScript);
++    uprv_strcpy(region, gRegion);
++    return true;
++}
++
++// Read one result from the same mapped trie and encoded LSR vector as load().
++bool XLikelySubtags::readLanguage(const char *language, char *script, char *region) {
++    UErrorCode status = U_ZERO_ERROR;
++    LocalUResourceBundlePointer bundle(ures_openDirect(nullptr, "langInfo", &status));
++    if (U_FAILURE(status)) { return false; }
++    StackUResourceBundle tmp;
++    ResourceDataValue value;
++    ures_getValueWithFallback(bundle.getAlias(), "likely", tmp.getAlias(), value, status);
++    ResourceTable table = value.getTable(status);
++    if (U_FAILURE(status) || !table.findValue("languageAliases", value)) { return false; }
++    ResourceArray aliases = value.getArray(status);
++    UnicodeString name(language, -1, US_INV);
++    for (int i = 0; i < aliases.getSize(); i += 2) {
++        if (!aliases.getValue(i, value) || value.getUnicodeString(status) == name) {
++            return false;
++        }
++    }
++    if (U_FAILURE(status) || !table.findValue("trie", value)) { return false; }
++    int32_t length;
++    const uint8_t *bytes = value.getBinary(length, status);
++    if (U_FAILURE(status) || length == 0) { return false; }
++    BytesTrie iter(bytes);
++    int32_t index = trieNext(iter, language, 0);
++    if (index == 0) { index = trieNext(iter, "", 0); }
++    if (index == 0 || index == SKIP_SCRIPT) { index = trieNext(iter, "", 0); }
++    if (index <= SKIP_SCRIPT || !table.findValue("lsrnum", value)) { return false; }
++    const int32_t *lsrs = value.getIntVector(length, status);
++    if (U_FAILURE(status) || index >= length || !table.findValue("m49", value)) { return false; }
++    ResourceArray m49 = value.getArray(status);
++    UnicodeString s = XLikelySubtagsData::toScript(lsrs[index]);
++    UnicodeString r = XLikelySubtagsData::toRegion(m49, value, lsrs[index], status);
++    if (U_FAILURE(status) || s.length() != 4 || (r.length() != 2 && r.length() != 3)) {
++        return false;
++    }
++    s.extract(0, 4, script, ULOC_SCRIPT_CAPACITY, US_INV);
++    r.extract(0, r.length(), region, ULOC_COUNTRY_CAPACITY, US_INV);
++    return true;
++}
++
+ void U_CALLCONV XLikelySubtags::initLikelySubtags(UErrorCode &errorCode) {
+@@ -401,2 +464,5 @@
+         delete gMacroregions;
++        // A single language lookup may already have registered cleanup.
++        gLikelySubtags = nullptr;
++        gMacroregions = nullptr;
+         errorCode = U_MEMORY_ALLOCATION_ERROR;
+--- a/source/common/loclikelysubtags.h
++++ b/source/common/loclikelysubtags.h
+@@ -43,4 +43,6 @@
+     ~XLikelySubtags();
+
++    static bool lookupLanguage(const char *language, char *script, char *region);
++
+     static constexpr int32_t SKIP_SCRIPT = 1;
+
+@@ -78,4 +80,5 @@
+
+     static void initLikelySubtags(UErrorCode &errorCode);
++    static bool readLanguage(const char *language, char *script, char *region);
+
+     LSR makeMaximizedLsr(const char *language, const char *script, const char *region,

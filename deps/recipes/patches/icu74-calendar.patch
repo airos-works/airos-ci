@@ -1,0 +1,12 @@
+--- a/source/i18n/calendar.cpp
++++ b/source/i18n/calendar.cpp
+@@ -3947,3 +3947,8 @@
+     Locale min(desiredLocale);
+-    min.minimizeSubtags(myStatus);
++    // Only the script check below needs the minimized locale. For a
++    // language and region such as en_US the week data needs neither
++    // minimization nor the likely-subtags tables.
++    if (*desiredLocale.getCountry() && *desiredLocale.getScript()) {
++        min.minimizeSubtags(myStatus);
++    }
+     Locale useLocale;

@@ -109,7 +109,7 @@ IMAGE_APPS+=(docker_cli docker_engine containerd docker_buildx docker_compose do
 # The Linux VM that runs containers from Linux images (built by the docker
 # job): NVMM on x86_64, emulation (TCG, much slower) on arm64.
 IMAGE_APPS+=(linuxvm)
-# riscv64: none of them is built for it; of the pool it takes rclone only
+# riscv64: none of them is built for it. It takes rclone and ICU
 # (below).
 if [[ $ARCH == riscv64 ]]; then
 	IMAGE_APPS=()
@@ -235,7 +235,7 @@ pool=$AIROS_PACKAGES/$ARCH
 any=$AIROS_PACKAGES/any
 # HaikuPorts packages for jam to install (AIROS_CI_SYSTEM_PACKAGES)
 system_packages=()
-# x86_64: HaikuPorts packages that replace the build system list's older builds
+# x86_64 and riscv64: packages that replace the build system list's older builds
 replaced=()
 optional=()
 for app in "${IMAGE_APPS[@]}"; do
@@ -278,6 +278,17 @@ if [[ $ARCH != riscv64 ]] \
 		cp "$file" "$WORK/libraw/"
 		[[ $name == *_devel ]] || cp "$file" "$WORK/packages/"
 	done
+fi
+# Supply ICU before resolving dependencies. Jam suppresses the repository
+# copy. Arm64 already replaces its bootstrap package below.
+if [[ $ARCH != arm64 ]] \
+		&& grep -qF AIROS_CI_BASE_PACKAGES "$HAIKU_SOURCE/tools/airos/ci/UserBuildConfig"; then
+	build_stage "ICU" "deps/recipes/icu74.sh"
+	"$AIROS_CI/deps/build-deps.sh" "$ARCH" icu74
+	icu=("$pool"/icu74-[0-9]*-"$ARCH".hpkg)
+	[[ ${#icu[@]} == 1 && -f ${icu[0]} ]] || die "expected one icu74 package in $pool"
+	cp "${icu[0]}" "$WORK/packages/"
+	replaced+=("${icu[0]##*/}")
 fi
 if [[ $ARCH == x86_64 ]]; then
 	# The applications' x86_64 requirements that the build system's HaikuPorts
@@ -637,7 +648,7 @@ PY
 			done
 		fi
 	done
-	[[ -z $replace ]] || echo "HaikuPorts packages newer than the build system's: ${replaced[*]}"
+	(( ${#replaced[@]} == 0 )) || echo "Packages replacing the build system's: ${replaced[*]}"
 	echo "HaikuPorts packages jam installs: ${system_packages[*]}"
 	compgen -G "$WORK/packages/nodejs22-[0-9]*-x86_64.hpkg" > /dev/null \
 		|| die "no nodejs22 package for Aurora"
@@ -754,7 +765,7 @@ fi
 	deps=$AIROS_ROOT/deps/$ARCH/boot/system
 	[[ $ARCH != arm64 || ! -f $deps/develop/lib/libfluidlite.a ]] || echo "AIROS_CI_FLUIDLITE = $deps ;"
 	[[ $TARGET != rpi4 ]] || echo "HAIKU_RPI_FIRMWARE_DIR = $rpi_firmware ;"
-	# x86_64: HaikuPorts' newer builds in place of the list's (above), before
+	# Our ICU and newer x86_64 HaikuPorts builds (above), before
 	# the tree's UserBuildConfig: its AddHaikuImageSystemPackages (sqlite)
 	# adds the list's build at once, and a later suppression put both builds
 	# in the image ("would need to uninstall package sqlite-3.50.4.0-1")

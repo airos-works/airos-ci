@@ -27,7 +27,7 @@ set -euo pipefail
 umask 002
 . "$(cd "$(dirname "$0")/.." && pwd)/lib/env.sh"
 
-ARCH=${1:?usage: build-deps.sh x86_64|arm64 [recipe...]}
+ARCH=${1:?usage: build-deps.sh x86_64|arm64|riscv64 [recipe...]}
 shift
 # Exclusive: app builds read DEPS under the shared haiku-ARCH lock.
 if [[ ${AIROS_LOCKED:-} != haiku-$ARCH ]]; then
@@ -50,10 +50,12 @@ if [[ $ARCH == arm64 ]]; then
 	ORDER=(openssl nghttp2 nghttp3 ngtcp2 curl sqlite libiconv taglib pcre2 scintilla lexilla x264 x265 svt_av1 libvpx lame
 		rock5_ffmpeg wpa_supplicant fluidlite libpng libjpeg_turbo libwebp tiff jasper openjpeg dav1d libaom libavif libicns
 		libraw freetype harfbuzz nodejs22 libedit openssh nano git icu74 ncurses6 bison libffi python312 postgresql18)
+elif [[ $ARCH == riscv64 ]]; then
+	ORDER=(icu74)
 else
 	# and curl with HTTP/3 in place of HaikuPorts' (deps/recipes/curl.sh), and
-	# a current LibRaw for the RAW translator (libraw.sh)
-	ORDER=(haikuports nghttp3 ngtcp2 curl libraw)
+	# LibRaw for the RAW translator and ICU with the calendar patch
+	ORDER=(haikuports nghttp3 ngtcp2 curl libraw icu74)
 fi
 RECIPES=("${@:-${ORDER[@]}}")
 WORKDIR=$AIROS_WORK/deps-$ARCH
@@ -77,7 +79,7 @@ export LDFLAGS="-L$DEPS/develop/lib -L$DEPS/lib -Wl,-rpath-link,$DEPS/lib -Wl,-r
 export PKG_CONFIG_LIBDIR=$DEPS/develop/lib/pkgconfig PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR=$DEPS_ROOT
 BUILD_TRIPLET=$(uname -m)-pc-linux-gnu
 TOOLCHAIN_FILE=$WORKDIR/toolchain.cmake
-case $ARCH in arm64) PROCESSOR=aarch64 ;; x86_64) PROCESSOR=x86_64 ;; esac
+case $ARCH in arm64) PROCESSOR=aarch64 ;; x86_64) PROCESSOR=x86_64 ;; riscv64) PROCESSOR=riscv64 ;; esac
 cat > "$TOOLCHAIN_FILE" <<EOF
 set(CMAKE_SYSTEM_NAME Haiku)
 set(CMAKE_SYSTEM_PROCESSOR $PROCESSOR)
